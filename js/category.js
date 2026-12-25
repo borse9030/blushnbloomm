@@ -155,16 +155,17 @@ function initCategoryPage() {
   initProductModal();
   initMobileDrawer();
   setupHeaderWhatsAppLinks();
+  handleUrlHashRouting();
 
   // 5. Setup Popstate listener for back/forward browser buttons
   window.addEventListener('popstate', (e) => {
-    if (e.state && e.state.catId) {
-      renderCategory(e.state.catId, false);
-    } else {
-      const params = new URLSearchParams(window.location.search);
-      const cat = params.get('id') || 'money-garlands';
-      renderCategory(cat, false);
+    const params = new URLSearchParams(window.location.search);
+    const presetCat = (typeof window !== 'undefined' && window.PRESET_CATEGORY_ID) ? window.PRESET_CATEGORY_ID : 'money-garlands';
+    const targetCat = (e.state && e.state.catId) ? e.state.catId : (params.get('id') || presetCat);
+    if (targetCat !== CURRENT_CAT_ID) {
+      renderCategory(targetCat, false);
     }
+    syncProductModalFromHash();
   });
 
   // 6. Realtime Firestore Sync (if available)
@@ -520,9 +521,23 @@ function initProductModal() {
   });
 }
 
+let currentOpenProductId = null;
+let currentGeneralWaUrl = '';
+
 function openProductModal(productId) {
   const product = PRODUCTS.find(p => p.id === productId);
   if (!product) return;
+
+  const backdrop = document.getElementById('product-modal-backdrop');
+  if (currentOpenProductId === productId && backdrop && backdrop.classList.contains('open')) {
+    return;
+  }
+
+  currentOpenProductId = productId;
+  const targetHash = `#product-${encodeURIComponent(productId)}`;
+  if (window.location.hash !== targetHash) {
+    window.location.hash = targetHash;
+  }
 
   const modalImg = document.getElementById('modal-img');
   const modalCategory = document.getElementById('modal-category');
@@ -535,6 +550,7 @@ function openProductModal(productId) {
   const modalOccasionsTags = document.getElementById('modal-occasions-tags');
   const modalSpecsTable = document.getElementById('modal-specs-table');
   const modalWaBtn = document.getElementById('modal-wa-btn');
+  const mobileStickyWaBtn = document.getElementById('mobile-sticky-wa-btn');
 
   const modalGallery = document.querySelector('#product-modal-backdrop .modal-gallery');
   if (modalGallery && typeof renderProductModalGallery === 'function') {
@@ -576,14 +592,18 @@ function openProductModal(productId) {
     `).join('');
   }
 
-  const hasSpecificPrice = formattedPrice && formattedPrice !== 'Price on Request';
-  const priceSnippet = hasSpecificPrice ? ` (${formattedPrice})` : '';
-  const enquiryAspect = hasSpecificPrice ? 'availability & consultation' : 'pricing, availability & consultation';
-  const waMsg = `Hello Siddhi, I am interested in ordering/customizing "${product.name}"${priceSnippet} from Bloom&blush. Please share ${enquiryAspect}.`;
-  const waUrl = `https://wa.me/${CONFIG.whatsappNumber}?text=${encodeURIComponent(waMsg)}`;
+  const waUrl = (typeof buildProductWhatsAppUrl === 'function')
+    ? buildProductWhatsAppUrl(product, formattedPrice)
+    : (() => {
+        const hasSpecificPrice = formattedPrice && formattedPrice !== 'Price on Request';
+        const priceSnippet = hasSpecificPrice ? ` (${formattedPrice})` : '';
+        const enquiryAspect = hasSpecificPrice ? 'customization options and availability' : 'pricing, customization options and availability';
+        const waMsg = `Hello Siddhi, I am interested in the *${product.name}*${priceSnippet} from Bloom&blush. Could you please share details regarding ${enquiryAspect}?\n\nProduct Link:\nhttps://www.blushnbloomm.in/#product-${encodeURIComponent(product.id)}\n\nThank you!`;
+        return `https://wa.me/${CONFIG.whatsappNumber}?text=${encodeURIComponent(waMsg)}`;
+      })();
   if (modalWaBtn) modalWaBtn.href = waUrl;
+  if (mobileStickyWaBtn) mobileStickyWaBtn.href = waUrl;
 
-  const backdrop = document.getElementById('product-modal-backdrop');
   if (backdrop) backdrop.classList.add('open');
   document.body.classList.add('modal-open');
 }
@@ -598,6 +618,28 @@ function closeProductModal() {
     backdrop.classList.remove('open');
   }
   document.body.classList.remove('modal-open');
+  currentOpenProductId = null;
+  const mobileStickyWaBtn = document.getElementById('mobile-sticky-wa-btn');
+  if (mobileStickyWaBtn && currentGeneralWaUrl) mobileStickyWaBtn.href = currentGeneralWaUrl;
+  if (window.location.hash.startsWith('#product-')) {
+    history.replaceState(null, document.title, window.location.pathname + window.location.search);
+  }
+}
+
+function syncProductModalFromHash() {
+  const pId = typeof getProductIdFromHash === 'function'
+    ? getProductIdFromHash(window.location.hash)
+    : (window.location.hash.startsWith('#product-') ? window.location.hash.slice('#product-'.length) : null);
+  if (pId) {
+    openProductModal(pId);
+  } else if (currentOpenProductId) {
+    closeProductModal();
+  }
+}
+
+function handleUrlHashRouting() {
+  window.addEventListener('hashchange', syncProductModalFromHash);
+  syncProductModalFromHash();
 }
 
 /**
@@ -631,6 +673,7 @@ function initMobileDrawer() {
 function setupHeaderWhatsAppLinks() {
   const generalWaMsg = `Hello Siddhi, I would like to consult about bespoke gifting & floral creations from Bloom&blush.`;
   const generalWaUrl = `https://wa.me/${CONFIG.whatsappNumber}?text=${encodeURIComponent(generalWaMsg)}`;
+  currentGeneralWaUrl = generalWaUrl;
 
   const headerWa = document.getElementById('header-wa-btn');
   const drawerWa = document.getElementById('drawer-wa-btn');
@@ -658,6 +701,7 @@ function initFirestoreSync() {
         });
         PRODUCTS = cloudProducts;
         renderCategory(CURRENT_CAT_ID, false);
+        syncProductModalFromHash();
       });
     } catch (e) {}
   }

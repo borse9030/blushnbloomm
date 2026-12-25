@@ -17,7 +17,9 @@ const CONFIG = {
   location: "Pimpri-Chinchwad, Pune, Maharashtra",
   addressShort: "Pimpri-Chinchwad, Pune",
   // Active WhatsApp number (+91 81808 79442)
-  whatsappNumber: "918180879442", 
+  whatsappNumber: "918180879442",
+  // Public live site URL used for shareable WhatsApp product links when testing locally
+  publicSiteUrl: "https://www.blushnbloomm.in",
   instagramHandle: "@blushnbloomm.in",
   instagramUrl: "https://www.instagram.com/blushnbloomm.in?stkn=MTJxbzE1bHU5czRwNA==",
   businessHours: "Monday to Sunday: 10:00 AM – 8:00 PM IST",
@@ -575,4 +577,84 @@ function renderProductModalGallery(galleryEl, product) {
     });
   });
 }
+
+/**
+ * Detect localhost, loopback, or private LAN hostnames that cannot be opened by others on WhatsApp
+ */
+function isLocalOrPrivateHost(hostname) {
+  if (!hostname) return true;
+  const h = hostname.toLowerCase();
+  return (
+    h === 'localhost' ||
+    h === '127.0.0.1' ||
+    h === '0.0.0.0' ||
+    h === '::1' ||
+    h === '[::1]' ||
+    h.endsWith('.local') ||
+    /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h) ||
+    /^192\.168\.\d{1,3}\.\d{1,3}$/.test(h) ||
+    /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(h)
+  );
+}
+
+/**
+ * Build a direct, publicly openable shareable link for a product modal.
+ * Uses the active public origin when deployed (e.g. www.blushnbloomm.in or blushnbloomm.vercel.app),
+ * and falls back to CONFIG.publicSiteUrl when previewing on localhost/LAN/file://.
+ */
+function getProductShareUrl(productId) {
+  const fallbackBase = (typeof CONFIG !== 'undefined' && CONFIG.publicSiteUrl)
+    ? CONFIG.publicSiteUrl.replace(/\/+$/, '')
+    : 'https://www.blushnbloomm.in';
+  if (!productId) return `${fallbackBase}/`;
+
+  const safeId = encodeURIComponent(String(productId));
+  if (typeof window !== 'undefined' && window.location) {
+    const { origin, protocol, hostname, pathname, search } = window.location;
+    const isHttp = protocol === 'https:' || protocol === 'http:';
+    const isPublicHttp = isHttp && origin && origin !== 'null' && !isLocalOrPrivateHost(hostname);
+    const base = isPublicHttp ? origin.replace(/\/+$/, '') : fallbackBase;
+    const normalizedPath = (!isHttp || !pathname || pathname === '/index.html') ? '/' : pathname;
+    const normalizedSearch = isHttp ? (search || '') : '';
+    return `${base}${normalizedPath}${normalizedSearch}#product-${safeId}`;
+  }
+  return `${fallbackBase}/#product-${safeId}`;
+}
+
+/**
+ * Extract and safely decode a product ID from a URL hash (#product-<id>)
+ */
+function getProductIdFromHash(hashValue) {
+  const hash = typeof hashValue === 'string'
+    ? hashValue
+    : (typeof window !== 'undefined' && window.location ? window.location.hash : '');
+  if (!hash || !hash.startsWith('#product-')) return null;
+  const rawId = hash.slice('#product-'.length);
+  if (!rawId) return null;
+  try {
+    return decodeURIComponent(rawId);
+  } catch (_) {
+    return rawId;
+  }
+}
+
+/**
+ * Build the WhatsApp "I'm Interested" URL for a specific product, including its direct clickable link
+ */
+function buildProductWhatsAppUrl(product, formattedPrice) {
+  const name = typeof product === 'string' ? product : (product && product.name ? product.name : 'this creation');
+  const productId = product && typeof product === 'object' ? product.id : '';
+  const priceText = formattedPrice || (product && typeof product === 'object'
+    ? (product.priceFormatted || (product.price && Number(product.price) > 0 ? `₹${Number(product.price).toLocaleString('en-IN')}` : 'Price on Request'))
+    : '');
+  const hasSpecificPrice = priceText && priceText !== 'Price on Request' && priceText !== 'Custom';
+  const priceSnippet = hasSpecificPrice ? ` (${priceText})` : '';
+  const enquiryAspect = hasSpecificPrice ? 'customization options and availability' : 'pricing, customization options and availability';
+  const productLink = productId ? getProductShareUrl(productId) : '';
+  const linkSection = productLink ? `\n\nProduct Link:\n${productLink}` : '';
+  const message = `Hello Siddhi, I am interested in the *${name}*${priceSnippet} from Bloom&blush. Could you please share details regarding ${enquiryAspect}?${linkSection}\n\nThank you!`;
+  const phone = (typeof CONFIG !== 'undefined' && CONFIG.whatsappNumber) ? CONFIG.whatsappNumber : '918180879442';
+  return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+}
+
 

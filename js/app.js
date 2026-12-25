@@ -1334,11 +1334,15 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
-function getWhatsAppProductUrl(productName, price) {
+function getWhatsAppProductUrl(productName, price, productId) {
+  if (typeof buildProductWhatsAppUrl === 'function') {
+    return buildProductWhatsAppUrl({ id: productId, name: productName }, price);
+  }
   const hasSpecificPrice = price && price !== 'Price on Request' && price !== 'Custom';
   const priceSnippet = hasSpecificPrice ? ` (${price})` : '';
   const enquiryAspect = hasSpecificPrice ? 'customization options and availability' : 'pricing, customization options and availability';
-  const message = `Hello Siddhi, I am interested in the *${productName}*${priceSnippet} from Bloom&blush. Could you please share details regarding ${enquiryAspect}? Thank you!`;
+  const linkSection = productId ? `\n\nProduct Link:\nhttps://www.blushnbloomm.in/#product-${encodeURIComponent(productId)}` : '';
+  const message = `Hello Siddhi, I am interested in the *${productName}*${priceSnippet} from Bloom&blush. Could you please share details regarding ${enquiryAspect}?${linkSection}\n\nThank you!`;
   return `https://wa.me/${CONFIG.whatsappNumber}?text=${encodeURIComponent(message)}`;
 }
 
@@ -1421,8 +1425,16 @@ function openProductModal(productId) {
   const product = PRODUCTS.find(p => p.id === productId);
   if (!product) return;
 
+  const backdrop = document.getElementById('product-modal-backdrop');
+  if (currentOpenProductId === productId && backdrop && backdrop.classList.contains('open')) {
+    return;
+  }
+
   currentOpenProductId = productId;
-  window.location.hash = `product-${productId}`;
+  const targetHash = `#product-${encodeURIComponent(productId)}`;
+  if (window.location.hash !== targetHash) {
+    window.location.hash = targetHash;
+  }
 
   const modalImg = document.getElementById('modal-img');
   const modalCategory = document.getElementById('modal-category');
@@ -1477,11 +1489,10 @@ function openProductModal(productId) {
     `).join('');
   }
 
-  const waUrl = getWhatsAppProductUrl(product.name, formattedPrice);
+  const waUrl = getWhatsAppProductUrl(product.name, formattedPrice, product.id);
   if (modalWaBtn) modalWaBtn.href = waUrl;
   if (mobileStickyWaBtn) mobileStickyWaBtn.href = waUrl;
 
-  const backdrop = document.getElementById('product-modal-backdrop');
   if (backdrop) backdrop.classList.add('open');
   document.body.classList.add('modal-open');
 }
@@ -1497,8 +1508,10 @@ function closeProductModal() {
   }
   document.body.classList.remove('modal-open');
   currentOpenProductId = null;
+  const mobileStickyWaBtn = document.getElementById('mobile-sticky-wa-btn');
+  if (mobileStickyWaBtn) mobileStickyWaBtn.href = getWhatsAppGeneralUrl();
   if (window.location.hash.startsWith('#product-')) {
-    history.pushState('', document.title, window.location.pathname + window.location.search);
+    history.replaceState(null, document.title, window.location.pathname + window.location.search);
   }
 }
 
@@ -1670,19 +1683,20 @@ function initScrollEffects() {
   }, { passive: true });
 }
 
-function handleUrlHashRouting() {
-  const checkHash = () => {
-    const hash = window.location.hash;
-    if (hash.startsWith('#product-')) {
-      const pId = hash.replace('#product-', '');
-      openProductModal(pId);
-    } else if (currentOpenProductId) {
-      closeProductModal();
-    }
-  };
+function syncProductModalFromHash() {
+  const pId = typeof getProductIdFromHash === 'function'
+    ? getProductIdFromHash(window.location.hash)
+    : (window.location.hash.startsWith('#product-') ? window.location.hash.slice('#product-'.length) : null);
+  if (pId) {
+    openProductModal(pId);
+  } else if (currentOpenProductId) {
+    closeProductModal();
+  }
+}
 
-  window.addEventListener('hashchange', checkHash);
-  checkHash();
+function handleUrlHashRouting() {
+  window.addEventListener('hashchange', syncProductModalFromHash);
+  syncProductModalFromHash();
 }
 
 /**
@@ -1806,6 +1820,7 @@ async function loadProductsData() {
         } catch (err) {}
         renderProducts('all');
         initCategoryFilters();
+        syncProductModalFromHash();
       }, (err) => {
         console.warn('Firestore products listener notice:', err.message);
       });
@@ -1963,6 +1978,7 @@ function setupSyncListeners() {
           PRODUCTS = event.data.products;
           renderProducts('all');
           initCategoryFilters();
+          syncProductModalFromHash();
         }
       };
 
@@ -2013,6 +2029,7 @@ function setupSyncListeners() {
           PRODUCTS = parsed;
           renderProducts('all');
           initCategoryFilters();
+          syncProductModalFromHash();
         }
       } catch (err) {}
     } else if (e.key === 'bloom_custom_portfolio' && e.newValue) {
