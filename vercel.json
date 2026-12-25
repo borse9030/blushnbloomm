@@ -15,9 +15,21 @@
     { "source": "/terms", "destination": "/terms-and-conditions.html" },
     { "source": "/refund-policy", "destination": "/refund-policy.html" },
     { "source": "/refunds", "destination": "/refund-policy.html" },
-    { "source": "/cancellation-policy", "destination": "/refund-policy.html" },
-    { "source": "/admin", "destination": "/admin/index.html" },
-    { "source": "/admin/(.*)", "destination": "/admin/$1" }
+    { "source": "/cancellation-policy", "destination": "/refund-policy.html" }
+  ],
+  "redirects": [
+    {
+      "source": "/admin",
+      "destination": "/",
+      "permanent": false,
+      "missing": [{ "type": "host", "value": "blushnbloomm-admin.vercel.app" }]
+    },
+    {
+      "source": "/admin/:path*",
+      "destination": "/",
+      "permanent": false,
+      "missing": [{ "type": "host", "value": "blushnbloomm-admin.vercel.app" }]
+    }
   ],
   "headers": [
     {
