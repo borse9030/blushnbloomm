@@ -334,9 +334,9 @@
             data-col="${escapeHtml(p.collectionId || '')}"
             tabindex="0"
           >
-            <img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)}" class="search-item-img" loading="lazy">
+            <img src="${escapeHtml(p.image || p.videoPoster || 'assets/images/hero.jpg')}" alt="${escapeHtml(p.name)}" class="search-item-img" loading="lazy" onerror="this.src='assets/images/hero.jpg'">
             <div class="search-item-details">
-              <span class="search-item-tag">${escapeHtml(p.category || 'Bloom&blush')}</span>
+              <span class="search-item-tag">${escapeHtml(p.category || 'Bloom&blush')}${p.videoUrl ? ' &bull; &#9654; Video' : ''}</span>
               <h3 class="search-item-name">${highlightText(p.name, query)}</h3>
               <div class="search-item-price">
                 <strong>${priceLabel}</strong>

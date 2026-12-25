@@ -14,7 +14,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
 
   <!-- Admin Stylesheet -->
-  <link rel="stylesheet" href="admin/css/admin.css">
+  <link rel="stylesheet" href="admin/css/admin.css?v=video3">
 
   <!-- Favicon & Brand Icons -->
   <link rel="icon" type="image/x-icon" href="favicon.ico">
@@ -129,9 +129,14 @@
           <span>+ Add Portfolio Story</span>
         </button>
 
-        <button type="button" class="btn btn-primary" id="btn-add-achievement" style="display: none; background: var(--burgundy-700);">
+        <button type="button" class="btn btn-primary" id="btn-add-achievement" style="display: none; background: var(--burgundy-700); color: #FDFBF7;">
           <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
           <span>+ Add Achievement</span>
+        </button>
+
+        <button type="button" class="btn btn-primary" id="btn-add-hero-slide" style="display: none; background: var(--burgundy-800); color: #FDFBF7;">
+          <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+          <span>+ Add Hero Slide</span>
         </button>
 
         <button type="button" class="btn btn-outline-danger-gold" id="btn-owner-logout" title="Sign out of Owner Studio Portal">
@@ -170,6 +175,12 @@
           <svg viewBox="0 0 24 24"><path d="M12 2L9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2z"/></svg>
           <span>Studio Achievements &amp; Media</span>
           <span class="tab-badge" id="tab-badge-achievements">--</span>
+        </button>
+
+        <button type="button" class="admin-tab-btn" data-tab="hero" id="tab-nav-hero">
+          <svg viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+          <span>Hero Showcase</span>
+          <span class="tab-badge" id="tab-badge-hero">--</span>
         </button>
 
         <button type="button" class="admin-tab-btn" data-tab="settings" id="tab-nav-settings">
@@ -527,6 +538,104 @@
     </div>
 
     <!-- ===============================================================
+         VIEW 3.5: HOMEPAGE HERO SWIPE SHOWCASE
+         =============================================================== -->
+    <div id="view-hero" class="tab-view" style="display: none;">
+
+      <!-- Hero Stats Banner -->
+      <section class="stats-banner">
+        <div class="stat-card">
+          <div class="stat-icon-wrapper" style="background: rgba(128, 35, 54, 0.1); color: var(--burgundy-700);">
+            <svg viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+          </div>
+          <div class="stat-content">
+            <div class="stat-label">Active Hero Slides</div>
+            <div class="stat-value" id="stat-hero-total">--</div>
+          </div>
+        </div>
+
+        <div class="stat-card">
+          <div class="stat-icon-wrapper" style="background: rgba(212, 175, 55, 0.15); color: var(--gold-700);">
+            <svg viewBox="0 0 24 24"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg>
+          </div>
+          <div class="stat-content">
+            <div class="stat-label">Video Slides</div>
+            <div class="stat-value" id="stat-hero-videos">0</div>
+          </div>
+        </div>
+
+        <div class="stat-card">
+          <div class="stat-icon-wrapper" style="background: rgba(43, 114, 186, 0.1); color: #2B72BA;">
+            <svg viewBox="0 0 24 24"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>
+          </div>
+          <div class="stat-content">
+            <div class="stat-label">Auto-Swipe Timing</div>
+            <div class="stat-value" id="stat-hero-timing">7s</div>
+          </div>
+        </div>
+
+        <div class="stat-card">
+          <div class="stat-icon-wrapper" style="background: rgba(46, 125, 50, 0.1); color: #2E7D32;">
+            <svg viewBox="0 0 24 24"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg>
+          </div>
+          <div class="stat-content">
+            <div class="stat-label">Cloud Sync</div>
+            <div class="stat-value" style="font-size: 1.05rem; color: #2E7D32;">Live Firestore</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Hero Real-Time Sync Info -->
+      <div class="sync-status-bar">
+        <div class="sync-status-left">
+          <span class="sync-pulse"></span>
+          <span><strong>Live Hero Sync:</strong> Customize the homepage swipe images (<code>01 / 03</code>), add compressed video slides, reorder them, or change the calligraphy ribbon text. Updates sync instantly to the live website.</span>
+        </div>
+      </div>
+
+      <!-- Hero Overlay & Auto-Swipe Settings Card -->
+      <div class="hero-settings-card">
+        <div class="hero-settings-grid">
+          <div class="form-group">
+            <label class="form-label" for="hero-script-input">
+              <span>Overlay Calligraphy Text</span>
+              <span class="helper">One line per row</span>
+            </label>
+            <textarea id="hero-script-input" class="form-control" rows="3" placeholder="Gifts&#10;Flowers&#10;Memories&#10;Forever"></textarea>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="hero-autoplay-input">
+              <span>Auto-Swipe Interval (Seconds)</span>
+              <span class="helper">0 = Manual swipe only</span>
+            </label>
+            <input type="number" id="hero-autoplay-input" class="form-control" min="0" max="30" value="7">
+            <p class="media-helper-note">Recommended: 5&ndash;8 seconds. Visitors can also click arrows or swipe on mobile.</p>
+          </div>
+        </div>
+
+        <div class="hero-settings-actions">
+          <button type="button" class="btn btn-secondary" id="btn-reset-hero-defaults">Reset to Default 3 Slides</button>
+          <button type="button" class="btn btn-primary" id="btn-save-hero-settings" style="background: var(--burgundy-800); color: #FDFBF7;">Save Overlay &amp; Timing</button>
+        </div>
+      </div>
+
+      <!-- Section Header -->
+      <div class="products-view-header">
+        <h2 class="products-view-title">Homepage Hero Swipe Slides</h2>
+        <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+          <span id="hero-slides-count" style="font-size: 0.85rem; color: var(--text-muted);">Loading slides...</span>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-add-hero-slide-inline" style="background: var(--burgundy-800); color: #FDFBF7;">+ Add Hero Slide</button>
+        </div>
+      </div>
+
+      <!-- Slides Grid -->
+      <div class="hero-slides-admin-grid" id="hero-slides-admin-grid">
+        <!-- Rendered dynamically by admin.js -->
+      </div>
+    </div>
+
+    <!-- ===============================================================
          VIEW 4: CLOUD & CLOUDFLARE R2 SETTINGS
          =============================================================== -->
     <div id="view-settings" class="tab-view" style="display: none;">
@@ -607,6 +716,10 @@
               <div class="db-stat-row">
                 <span>Studio Achievements &amp; Reels:</span>
                 <strong id="db-count-achievements">--</strong>
+              </div>
+              <div class="db-stat-row">
+                <span>Homepage Hero Swipe Slides:</span>
+                <strong id="db-count-hero">--</strong>
               </div>
             </div>
 
@@ -732,11 +845,11 @@
           <!-- Image Selector -->
           <div class="form-group form-full">
             <label class="form-label">
-              <span>Product Photography *</span>
-              <span class="helper">Choose file, existing photo, or web URL</span>
+              <span>Product Photography</span>
+              <span class="helper">Optional if a video is uploaded (auto-generates cover frame)</span>
             </label>
 
-            <div class="image-source-tabs">
+            <div class="image-source-tabs" id="prod-img-tabs">
               <button type="button" class="tab-btn active" data-tab="upload">Upload Local Photo</button>
               <button type="button" class="tab-btn" data-tab="asset">Studio Asset Gallery</button>
               <button type="button" class="tab-btn" data-tab="url">Image Web URL</button>
@@ -757,7 +870,13 @@
               <input type="url" id="prod-image-url" class="form-control" placeholder="https://images.unsplash.com/...">
             </div>
 
-            <!-- Hidden input holding final image string/base64 -->
+            <!-- Upload Progress Bar -->
+            <div id="prod-upload-progress" class="upload-progress-box" style="display: none;">
+              <div class="upload-bar"><div class="upload-fill"></div></div>
+              <span class="upload-text">Optimizing &amp; uploading photo...</span>
+            </div>
+
+            <!-- Hidden input holding final image string/URL -->
             <input type="hidden" id="prod-image-final">
 
             <!-- Image Preview Box -->
@@ -765,8 +884,94 @@
               <img id="prod-img-preview-thumb" class="image-preview-thumb" src="" alt="Preview">
               <div class="image-preview-info">
                 <strong id="prod-img-preview-label">Image Selected</strong>
-                <p style="font-size: 0.75rem; color: var(--text-muted);">This photo will be displayed on the card and modal.</p>
+                <p style="font-size: 0.75rem; color: var(--text-muted);">This photo is used as the card cover / video poster.</p>
               </div>
+              <button type="button" class="btn btn-sm btn-danger-outline" id="btn-remove-prod-image" title="Remove photo">Remove</button>
+            </div>
+          </div>
+
+          <!-- Product Video Selector (Auto-Compressed Low Storage) -->
+          <div class="form-group form-full">
+            <label class="form-label">
+              <span>Product Video (Optional)</span>
+              <span class="helper">Auto-compressed to save storage &amp; streamed cleanly</span>
+            </label>
+
+            <div class="image-source-tabs" id="prod-vid-tabs">
+              <button type="button" class="tab-btn active" data-tab="prod-vid-upload">Upload Video (Auto-Compress)</button>
+              <button type="button" class="tab-btn" data-tab="prod-vid-asset">Studio Videos</button>
+              <button type="button" class="tab-btn" data-tab="prod-vid-url">Video / YouTube URL</button>
+            </div>
+
+            <!-- 1. Upload Video File -->
+            <div id="vid-panel-upload">
+              <input type="file" id="prod-video-file" class="form-control" accept="video/*">
+              <p class="media-helper-note">
+                Videos are automatically compressed in your browser (max 540&times;960, 24fps, ~650 kbps) to save 70&ndash;90% storage before upload, and a lightweight WebP poster cover is created automatically.
+              </p>
+            </div>
+
+            <!-- 2. Studio Video Assets -->
+            <div id="vid-panel-asset" style="display: none;">
+              <select id="prod-video-asset-select" class="form-control">
+                <option value="">-- Choose from Studio Reels / Videos --</option>
+                <option value="assets/reels/Dd3Ozl8KBW8.mp4">Dd3Ozl8KBW8.mp4 - Lalbaugcha Raja Currency Garland</option>
+                <option value="assets/reels/DdInv2hKpE1.mp4">DdInv2hKpE1.mp4 - Velvet Bridal Trousseau Suite</option>
+                <option value="assets/reels/Db41OwdPwnL.mp4">Db41OwdPwnL.mp4 - Ceremonial Offering Garland</option>
+                <option value="assets/reels/DbkDEIouZJy.mp4">DbkDEIouZJy.mp4 - Grand Floral Entry &amp; Decor</option>
+                <option value="assets/reels/DZr_p-RIvdf.mp4">DZr_p-RIvdf.mp4 - Velvet Reverie Hamper</option>
+                <option value="assets/reels/DZdO5XLoxn0.mp4">DZdO5XLoxn0.mp4 - Studio BTS &amp; Weaving</option>
+                <option value="assets/reels/DV5C0UbCOnY.mp4">DV5C0UbCOnY.mp4 - Pastel Pearl Garland</option>
+                <option value="assets/reels/DVkXv4hDJV2.mp4">DVkXv4hDJV2.mp4 - Wine &amp; Blush Bridal Posy</option>
+                <option value="assets/videos/snapgram.io_398718527598.mp4">snapgram.io_398718527598.mp4 - Studio Offering Video 1</option>
+                <option value="assets/videos/snapgram.io_399154073737.mp4">snapgram.io_399154073737.mp4 - Studio Offering Video 2</option>
+              </select>
+            </div>
+
+            <!-- 3. Direct MP4 / WebM or YouTube URL -->
+            <div id="vid-panel-url" style="display: none;">
+              <input type="url" id="prod-video-url" class="form-control" placeholder="https://pub-...r2.dev/creations/video.mp4 or YouTube URL">
+              <p class="media-helper-note">
+                Supports direct MP4/WebM links (R2, Cloudinary) or YouTube / Shorts links (zero storage usage).
+              </p>
+            </div>
+
+            <!-- Video Compression & Upload Progress Bar -->
+            <div id="prod-vid-upload-progress" class="upload-progress-box" style="display: none;">
+              <div class="upload-bar"><div class="upload-fill"></div></div>
+              <span class="upload-text">Preparing video compression...</span>
+            </div>
+
+            <!-- Hidden inputs holding final video URL & poster thumbnail URL -->
+            <input type="hidden" id="prod-video-final">
+            <input type="hidden" id="prod-video-poster-final">
+
+            <!-- Video Preview Box -->
+            <div id="prod-video-preview-container" class="image-preview-container video-preview-box" style="display: none;">
+              <div id="prod-vid-preview-stage" class="video-preview-stage">
+                <video id="prod-vid-preview-thumb" src="" controls muted playsinline preload="metadata"></video>
+              </div>
+              <div class="image-preview-info">
+                <strong id="prod-vid-preview-label">Video Ready</strong>
+                <div id="prod-vid-savings-badge" class="video-savings-badge" style="display: none;"></div>
+                <p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.2rem;">Plays cleanly on the website according to the display mode below.</p>
+                <div class="media-preview-actions">
+                  <button type="button" class="btn btn-sm btn-danger-outline" id="btn-remove-prod-video">Remove Video</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Conditional Display Mode -->
+            <div id="prod-media-display-wrap" style="margin-top: 0.75rem; display: none;">
+              <label class="form-label" for="prod-media-display">
+                <span>Website Display Condition</span>
+                <span class="helper">Controls how photo &amp; video appear to customers</span>
+              </label>
+              <select id="prod-media-display" class="form-control">
+                <option value="auto">Smart Auto (Recommended) — Poster on card + Video badge, hover preview &amp; video in modal</option>
+                <option value="video-first">Video First — Auto-play muted video directly on cards &amp; open video first in modal</option>
+                <option value="photo-first">Photo First — Show photo on cards &amp; modal, with Video tab inside modal</option>
+              </select>
             </div>
           </div>
 
@@ -997,7 +1202,12 @@
 
             <!-- Video File Upload -->
             <div id="subpanel-video-file" style="display: none;">
-              <input type="file" id="achieve-video-file" class="form-control" accept="video/mp4,video/webm">
+              <input type="file" id="achieve-video-file" class="form-control" accept="video/*">
+              <p class="media-helper-note">Automatically compressed in-browser before uploading to Cloudflare R2.</p>
+              <div id="achieve-vid-upload-progress" class="upload-progress-box" style="display: none;">
+                <div class="upload-bar"><div class="upload-fill"></div></div>
+                <span class="upload-text">Compressing &amp; uploading video...</span>
+              </div>
             </div>
 
             <!-- Video Custom Thumbnail -->
@@ -1045,7 +1255,7 @@
 
         <div class="modal-footer" style="margin-top: 1.5rem; padding: 1rem 0 0 0; background: none;">
           <button type="button" class="btn btn-secondary js-close-modal">Cancel</button>
-          <button type="submit" class="btn btn-primary" style="background: var(--burgundy-700);">Save Achievement</button>
+          <button type="submit" class="btn btn-primary" style="background: var(--burgundy-700); color: #FDFBF7;">Save Achievement</button>
         </div>
       </form>
     </div>
@@ -1126,11 +1336,11 @@
           <!-- Image Selector & R2 Upload -->
           <div class="form-group form-full">
             <label class="form-label">
-              <span>Cover Photography *</span>
-              <span class="helper">Upload local file (auto-stored in R2) or select asset</span>
+              <span>Cover Photography</span>
+              <span class="helper">Optional if a video is uploaded (auto-generates cover frame)</span>
             </label>
 
-            <div class="image-source-tabs">
+            <div class="image-source-tabs" id="col-img-tabs">
               <button type="button" class="tab-btn active" data-tab="col-img-upload">Upload Local Photo (Cloudflare R2)</button>
               <button type="button" class="tab-btn" data-tab="col-img-asset">Studio Asset</button>
               <button type="button" class="tab-btn" data-tab="col-img-url">Direct Image Web URL</button>
@@ -1165,8 +1375,94 @@
               <img id="col-img-preview-thumb" class="image-preview-thumb" src="" alt="Preview">
               <div class="image-preview-info">
                 <strong id="col-img-preview-label">Image Selected</strong>
-                <p style="font-size: 0.75rem; color: var(--text-muted);">This cover will represent the collection across the platform.</p>
+                <p style="font-size: 0.75rem; color: var(--text-muted);">This cover represents the collection across the platform.</p>
               </div>
+              <button type="button" class="btn btn-sm btn-danger-outline" id="btn-remove-col-image" title="Remove cover photo">Remove</button>
+            </div>
+          </div>
+
+          <!-- Collection Video Selector (Auto-Compressed Low Storage) -->
+          <div class="form-group form-full">
+            <label class="form-label">
+              <span>Collection Video (Optional)</span>
+              <span class="helper">Auto-compressed to save storage &amp; streamed cleanly</span>
+            </label>
+
+            <div class="image-source-tabs" id="col-vid-tabs">
+              <button type="button" class="tab-btn active" data-tab="col-vid-upload">Upload Video (Auto-Compress)</button>
+              <button type="button" class="tab-btn" data-tab="col-vid-asset">Studio Videos</button>
+              <button type="button" class="tab-btn" data-tab="col-vid-url">Video / YouTube URL</button>
+            </div>
+
+            <!-- Upload Video File -->
+            <div id="panel-col-vid-upload">
+              <input type="file" id="col-video-file" class="form-control" accept="video/*">
+              <p class="media-helper-note">
+                Videos are automatically compressed in your browser (max 540&times;960, 24fps, ~650 kbps) to save 70&ndash;90% storage before upload, and a lightweight WebP poster cover is created automatically.
+              </p>
+            </div>
+
+            <!-- Studio Video Asset Select -->
+            <div id="panel-col-vid-asset" style="display: none;">
+              <select id="col-video-asset-select" class="form-control">
+                <option value="">-- Choose from Studio Reels / Videos --</option>
+                <option value="assets/reels/Dd3Ozl8KBW8.mp4">Dd3Ozl8KBW8.mp4 - Lalbaugcha Raja Currency Garland</option>
+                <option value="assets/reels/DdInv2hKpE1.mp4">DdInv2hKpE1.mp4 - Velvet Bridal Trousseau Suite</option>
+                <option value="assets/reels/Db41OwdPwnL.mp4">Db41OwdPwnL.mp4 - Ceremonial Offering Garland</option>
+                <option value="assets/reels/DbkDEIouZJy.mp4">DbkDEIouZJy.mp4 - Grand Floral Entry &amp; Decor</option>
+                <option value="assets/reels/DZr_p-RIvdf.mp4">DZr_p-RIvdf.mp4 - Velvet Reverie Hamper</option>
+                <option value="assets/reels/DZdO5XLoxn0.mp4">DZdO5XLoxn0.mp4 - Studio BTS &amp; Weaving</option>
+                <option value="assets/reels/DV5C0UbCOnY.mp4">DV5C0UbCOnY.mp4 - Pastel Pearl Garland</option>
+                <option value="assets/reels/DVkXv4hDJV2.mp4">DVkXv4hDJV2.mp4 - Wine &amp; Blush Bridal Posy</option>
+                <option value="assets/videos/snapgram.io_398718527598.mp4">snapgram.io_398718527598.mp4 - Studio Offering Video 1</option>
+                <option value="assets/videos/snapgram.io_399154073737.mp4">snapgram.io_399154073737.mp4 - Studio Offering Video 2</option>
+              </select>
+            </div>
+
+            <!-- Direct Video URL / YouTube URL -->
+            <div id="panel-col-vid-url" style="display: none;">
+              <input type="url" id="col-video-url" class="form-control" placeholder="https://pub-...r2.dev/collections/video.mp4 or YouTube URL">
+              <p class="media-helper-note">
+                Supports direct MP4/WebM links (R2, Cloudinary) or YouTube / Shorts links (zero storage usage).
+              </p>
+            </div>
+
+            <!-- Upload Progress Bar -->
+            <div id="col-vid-upload-progress" class="upload-progress-box" style="display: none;">
+              <div class="upload-bar"><div class="upload-fill"></div></div>
+              <span class="upload-text">Preparing video compression...</span>
+            </div>
+
+            <!-- Hidden inputs holding final video URL & poster thumbnail URL -->
+            <input type="hidden" id="col-video-final">
+            <input type="hidden" id="col-video-poster-final">
+
+            <!-- Video Preview Box -->
+            <div id="col-video-preview-container" class="image-preview-container video-preview-box" style="display: none; margin-top: 0.75rem;">
+              <div id="col-vid-preview-stage" class="video-preview-stage">
+                <video id="col-vid-preview-thumb" src="" controls muted playsinline preload="metadata"></video>
+              </div>
+              <div class="image-preview-info">
+                <strong id="col-vid-preview-label">Video Ready</strong>
+                <div id="col-vid-savings-badge" class="video-savings-badge" style="display: none;"></div>
+                <p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.2rem;">Shows on the main website collection card &amp; category hero per the condition below.</p>
+                <div class="media-preview-actions">
+                  <button type="button" class="btn btn-sm btn-danger-outline" id="btn-remove-col-video">Remove Video</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Conditional Display Mode -->
+            <div id="col-media-display-wrap" style="margin-top: 0.75rem; display: none;">
+              <label class="form-label" for="col-media-display">
+                <span>Website Display Condition</span>
+                <span class="helper">Controls how cover photo &amp; video appear on the website</span>
+              </label>
+              <select id="col-media-display" class="form-control">
+                <option value="auto">Smart Auto (Recommended) — Poster on card + Video badge, hover preview &amp; video on category hero</option>
+                <option value="video-first">Video First — Auto-play muted video on collection card &amp; category hero</option>
+                <option value="photo-first">Photo First — Show cover photo on collection card &amp; category hero</option>
+              </select>
             </div>
           </div>
 
@@ -1174,7 +1470,7 @@
 
         <div class="modal-footer" style="margin-top: 1.5rem; padding: 1rem 0 0 0; background: none;">
           <button type="button" class="btn btn-secondary js-close-modal">Cancel</button>
-          <button type="submit" class="btn btn-primary" style="background: var(--burgundy-900);">Save Collection</button>
+          <button type="submit" class="btn btn-primary" style="background: var(--burgundy-900); color: #FDFBF7;">Save Collection</button>
         </div>
       </form>
     </div>
@@ -1373,7 +1669,7 @@
 
         <div class="modal-footer" style="margin-top: 1.5rem; padding: 1rem 0 0 0; background: none;">
           <button type="button" class="btn btn-secondary js-close-modal">Cancel</button>
-          <button type="submit" class="btn btn-primary" style="background: var(--burgundy-800);">Save Portfolio Story</button>
+          <button type="submit" class="btn btn-primary" style="background: var(--burgundy-800); color: #FDFBF7;">Save Portfolio Story</button>
         </div>
       </form>
     </div>
@@ -1435,6 +1731,167 @@
 
 
 
+  <!-- ===================================================================
+       Modal: Add / Edit Homepage Hero Slide (Photo or Video)
+       =================================================================== -->
+  <div class="modal-overlay" id="hero-slide-modal">
+    <div class="modal-card" style="max-width: 680px;">
+      <div class="modal-header" style="background: var(--burgundy-900);">
+        <h2 id="modal-hero-title">Add Hero Swipe Slide</h2>
+        <button type="button" class="modal-close-btn js-close-modal" aria-label="Close modal">&times;</button>
+      </div>
+
+      <form id="hero-slide-form" class="modal-body">
+        <div class="form-grid">
+
+          <!-- Alt / Label -->
+          <div class="form-group form-full">
+            <label class="form-label" for="hero-slide-alt">Slide Caption / Alt Text *</label>
+            <input type="text" id="hero-slide-alt" class="form-control" placeholder="e.g. Royal Bridal Trousseau Suite &amp; Money Garland" required>
+          </div>
+
+          <!-- Media Type Selector -->
+          <div class="form-group form-full">
+            <label class="form-label">
+              <span>Slide Media Type *</span>
+              <span class="helper">Choose photo or compressed looping video</span>
+            </label>
+            <div class="media-type-selector">
+              <button type="button" class="media-type-btn active" id="btn-hero-type-photo" data-type="image">
+                <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+                <span>Photo Slide</span>
+              </button>
+              <button type="button" class="media-type-btn" id="btn-hero-type-video" data-type="video">
+                <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg>
+                <span>Video Slide (Auto-Compressed)</span>
+              </button>
+            </div>
+            <input type="hidden" id="hero-slide-media-type" value="image">
+          </div>
+
+          <!-- PHOTO PANEL -->
+          <div class="form-group form-full" id="hero-panel-photo">
+            <label class="form-label">
+              <span>Hero Slide Photo *</span>
+              <span class="helper">Auto-compressed to high-speed WebP (~4:3.4 framing)</span>
+            </label>
+
+            <div class="image-source-tabs" id="hero-img-tabs">
+              <button type="button" class="tab-btn active" data-tab="hero-img-upload">Upload Local Photo</button>
+              <button type="button" class="tab-btn" data-tab="hero-img-asset">Studio Asset Gallery</button>
+              <button type="button" class="tab-btn" data-tab="hero-img-url">Direct Image Web URL</button>
+            </div>
+
+            <div id="panel-hero-img-upload">
+              <input type="file" id="hero-image-file" class="form-control" accept="image/*">
+            </div>
+
+            <div id="panel-hero-img-asset" style="display: none;">
+              <select id="hero-asset-select" class="form-control"></select>
+            </div>
+
+            <div id="panel-hero-img-url" style="display: none;">
+              <input type="url" id="hero-image-url" class="form-control" placeholder="https://pub-...r2.dev/hero/...">
+            </div>
+
+            <div id="hero-img-upload-progress" class="upload-progress-box" style="display: none;">
+              <div class="upload-bar"><div class="upload-fill"></div></div>
+              <span class="upload-text">Optimizing &amp; uploading hero photo...</span>
+            </div>
+          </div>
+
+          <!-- VIDEO PANEL -->
+          <div class="form-group form-full" id="hero-panel-video" style="display: none;">
+            <label class="form-label">
+              <span>Hero Slide Video *</span>
+              <span class="helper">Plays muted &amp; looped inside the hero frame</span>
+            </label>
+
+            <div class="image-source-tabs" id="hero-vid-tabs">
+              <button type="button" class="tab-btn active" data-tab="hero-vid-upload">Upload Video (Auto-Compress)</button>
+              <button type="button" class="tab-btn" data-tab="hero-vid-asset">Studio Videos</button>
+              <button type="button" class="tab-btn" data-tab="hero-vid-url">Direct Video URL</button>
+            </div>
+
+            <div id="panel-hero-vid-upload">
+              <input type="file" id="hero-video-file" class="form-control" accept="video/*">
+              <p class="media-helper-note">Automatically compressed in-browser (max 540&times;960, 24fps, ~650 kbps) to save 70&ndash;90% storage + auto-generates WebP poster.</p>
+            </div>
+
+            <div id="panel-hero-vid-asset" style="display: none;">
+              <select id="hero-video-asset-select" class="form-control">
+                <option value="">-- Choose from Studio Reels / Videos --</option>
+                <option value="assets/reels/Dd3Ozl8KBW8.mp4">Dd3Ozl8KBW8.mp4 - Lalbaugcha Raja Currency Garland</option>
+                <option value="assets/reels/DdInv2hKpE1.mp4">DdInv2hKpE1.mp4 - Velvet Bridal Trousseau Suite</option>
+                <option value="assets/reels/Db41OwdPwnL.mp4">Db41OwdPwnL.mp4 - Ceremonial Offering Garland</option>
+                <option value="assets/reels/DbkDEIouZJy.mp4">DbkDEIouZJy.mp4 - Grand Floral Entry &amp; Decor</option>
+                <option value="assets/reels/DZr_p-RIvdf.mp4">DZr_p-RIvdf.mp4 - Velvet Reverie Hamper</option>
+                <option value="assets/reels/DZdO5XLoxn0.mp4">DZdO5XLoxn0.mp4 - Studio BTS &amp; Weaving</option>
+                <option value="assets/reels/DV5C0UbCOnY.mp4">DV5C0UbCOnY.mp4 - Pastel Pearl Garland</option>
+                <option value="assets/reels/DVkXv4hDJV2.mp4">DVkXv4hDJV2.mp4 - Wine &amp; Blush Bridal Posy</option>
+                <option value="assets/videos/snapgram.io_398718527598.mp4">snapgram.io_398718527598.mp4 - Studio Offering Video 1</option>
+                <option value="assets/videos/snapgram.io_399154073737.mp4">snapgram.io_399154073737.mp4 - Studio Offering Video 2</option>
+              </select>
+            </div>
+
+            <div id="panel-hero-vid-url" style="display: none;">
+              <input type="url" id="hero-video-url" class="form-control" placeholder="https://pub-...r2.dev/hero/slide.mp4">
+            </div>
+
+            <div id="hero-vid-upload-progress" class="upload-progress-box" style="display: none;">
+              <div class="upload-bar"><div class="upload-fill"></div></div>
+              <span class="upload-text">Compressing &amp; uploading hero video...</span>
+            </div>
+          </div>
+
+          <!-- Hidden final media values -->
+          <input type="hidden" id="hero-slide-image-final">
+          <input type="hidden" id="hero-slide-video-final">
+          <input type="hidden" id="hero-slide-poster-final">
+
+          <!-- Live Preview Box -->
+          <div class="form-group form-full" id="hero-slide-preview-container" style="display: none;">
+            <label class="form-label">Live Slide Preview</label>
+            <div class="hero-admin-preview-box">
+              <div id="hero-slide-preview-stage" class="hero-admin-preview-stage"></div>
+              <div class="hero-admin-preview-meta">
+                <strong id="hero-slide-preview-label">Media Ready</strong>
+                <div id="hero-slide-savings-badge" class="video-savings-badge" style="display: none;"></div>
+                <p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.25rem;">Displayed inside the homepage hero swipe frame (4 : 3.4 aspect ratio).</p>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <div class="modal-footer" style="margin-top: 1.5rem; padding: 1rem 0 0 0; background: none;">
+          <button type="button" class="btn btn-secondary js-close-modal">Cancel</button>
+          <button type="submit" class="btn btn-primary" style="background: var(--burgundy-900); color: #FDFBF7;">Save Hero Slide</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       Modal: Confirm Hero Slide Deletion
+       =================================================================== -->
+  <div class="modal-overlay" id="delete-hero-slide-modal">
+    <div class="modal-card" style="max-width: 480px;">
+      <div class="modal-header" style="background: #5E0D18;">
+        <h2>Remove Hero Slide</h2>
+        <button type="button" class="modal-close-btn js-close-modal" aria-label="Close modal">&times;</button>
+      </div>
+      <div class="modal-body" style="padding: 1.5rem;">
+        <p style="font-size: 0.95rem; margin-bottom: 1rem;">Are you sure you want to remove <strong id="delete-hero-slide-name">this slide</strong> from the homepage hero carousel?</p>
+        <p style="font-size: 0.82rem; color: var(--text-muted);">At least one slide must stay active on the homepage.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary js-close-modal">Cancel</button>
+        <button type="button" class="btn btn-burgundy" id="btn-confirm-delete-hero" style="background: var(--danger); border-color: var(--danger);">Yes, Remove Slide</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notifications Container -->
   <div class="toast-container" id="toast-container"></div>
 
@@ -1455,9 +1912,9 @@
   <script src="js/firebase-config.js"></script>
 
   <!-- Cloudflare R2 S3 SigV4 Storage Client -->
-  <script src="admin/js/r2-storage.js"></script>
+  <script src="admin/js/r2-storage.js?v=video3"></script>
 
   <!-- Admin Application Logic Script -->
-  <script src="admin/js/admin.js"></script>
+  <script src="admin/js/admin.js?v=video3"></script>
 </body>
 </html>

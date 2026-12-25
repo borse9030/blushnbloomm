@@ -180,8 +180,8 @@ categoryIds.forEach(catId => {
   html = html.replace(/<span id="bc-current-name">.*?<\/span>/, `<span id="bc-current-name">${meta.title}</span>`);
 
   // 7. Inject initial Category ID bootstrap in inline script before category.js
-  const bootstrapScript = `\n  <script>\n    window.PRESET_CATEGORY_ID = '${catId}';\n  </script>\n  <script src="js/category.js?v=reel2"></script>`;
-  html = html.replace(/<script src="js\/category\.js\?v=reel2"><\/script>/, bootstrapScript);
+  const bootstrapScript = `\n  <script>\n    window.PRESET_CATEGORY_ID = '${catId}';\n  </script>\n  <script src="js/category.js?v=video3"></script>`;
+  html = html.replace(/<script src="js\/category\.js\?v=video3"><\/script>/, bootstrapScript);
 
   const outFile = path.join(process.cwd(), `${catId}.html`);
   fs.writeFileSync(outFile, html, 'utf-8');

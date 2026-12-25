@@ -316,3 +316,263 @@ const DEFAULT_ACHIEVEMENTS = [
 
 let ACHIEVEMENTS = [...DEFAULT_ACHIEVEMENTS];
 
+const DEFAULT_HERO_CONFIG = {
+  autoplaySeconds: 7,
+  scriptText: "Gifts\nFlowers\nMemories\nForever",
+  slides: [
+    {
+      id: "hero-slide-1",
+      mediaType: "image",
+      image: "assets/images/hero.jpg",
+      videoUrl: "",
+      videoPoster: "",
+      alt: "Bloom&blush Luxury Gifting and Floral Suite",
+      order: 1
+    },
+    {
+      id: "hero-slide-2",
+      mediaType: "image",
+      image: "assets/images/wedding_trousseau.jpg",
+      videoUrl: "",
+      videoPoster: "",
+      alt: "Opulent Velvet Bridal Trousseau Suite",
+      order: 2
+    },
+    {
+      id: "hero-slide-3",
+      mediaType: "image",
+      image: "assets/images/money_garland.jpg",
+      videoUrl: "",
+      videoPoster: "",
+      alt: "Handcrafted Ceremonial Money Garland",
+      order: 3
+    }
+  ]
+};
+
+let HERO_CONFIG = JSON.parse(JSON.stringify(DEFAULT_HERO_CONFIG));
+
+/* ===================================================================
+   Shared Product Media Helpers (Photo / Video Conditional Rendering)
+   =================================================================== */
+function _escapeMediaAttr(str) {
+  if (typeof str !== 'string') return '';
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+function extractProductYouTubeId(url) {
+  if (!url || typeof url !== 'string') return null;
+  const match = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([\w-]{11})/i);
+  return match ? match[1] : null;
+}
+
+function getProductMediaInfo(product) {
+  const p = product || {};
+  const rawImg = (p.image || '').trim();
+  const videoUrl = (p.videoUrl || '').trim();
+  const ytId = extractProductYouTubeId(videoUrl);
+  const hasVideo = Boolean(videoUrl);
+  const hasDirectVideo = hasVideo && !ytId;
+  const ytThumb = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : '';
+  const poster = (p.videoPoster || '').trim() || rawImg || ytThumb || 'assets/images/hero.jpg';
+  const hasPhoto = Boolean(rawImg || (p.videoPoster || '').trim() || ytThumb);
+  const mode = p.mediaDisplay || 'auto';
+
+  return {
+    image: rawImg || poster,
+    videoUrl,
+    ytId,
+    hasVideo,
+    hasDirectVideo,
+    hasPhoto,
+    poster,
+    mode,
+    showVideoOnCard: hasDirectVideo && mode === 'video-first',
+    enableHoverPreview: hasDirectVideo && mode === 'auto',
+    defaultModalTab: (hasVideo && mode !== 'photo-first') ? 'video' : 'photo'
+  };
+}
+
+function renderProductCardMediaHtml(product, options = {}) {
+  const info = getProductMediaInfo(product);
+  const alt = _escapeMediaAttr(options.alt || `${(product && product.name) || 'Creation'} - Bloom&blush`);
+  const badgeHtml = product && product.badge
+    ? `<span class="featured-badge-overlay"${options.badgeStyle ? ` style="${options.badgeStyle}"` : ''}>${_escapeMediaAttr(product.badge)}</span>`
+    : '';
+  const videoBadgeHtml = info.hasVideo
+    ? `<span class="prod-video-pill" aria-label="Video available">
+        <svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+        <span>${info.showVideoOnCard ? 'Playing' : 'Video'}</span>
+      </span>`
+    : '';
+
+  if (info.showVideoOnCard) {
+    return `
+      ${badgeHtml}
+      <video class="prod-card-video" src="${_escapeMediaAttr(info.videoUrl)}" poster="${_escapeMediaAttr(info.poster)}" muted loop playsinline autoplay preload="metadata" aria-label="${alt}"></video>
+      ${videoBadgeHtml}
+    `;
+  }
+
+  return `
+    ${badgeHtml}
+    <img src="${_escapeMediaAttr(info.image)}" alt="${alt}" loading="lazy" onerror="this.src='assets/images/hero.jpg'">
+    ${videoBadgeHtml}
+  `;
+}
+
+function bindProductCardHoverVideos(container) {
+  if (!container || typeof window === 'undefined') return;
+  const canHover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  if (!canHover) return;
+
+  container.querySelectorAll('[data-hover-video]').forEach(mediaBox => {
+    if (mediaBox.dataset.hoverBound === 'true') return;
+    mediaBox.dataset.hoverBound = 'true';
+    const src = mediaBox.dataset.hoverVideo;
+    if (!src) return;
+
+    const card = mediaBox.closest('article') || mediaBox;
+    let hoverVid = null;
+
+    card.addEventListener('mouseenter', () => {
+      if (!hoverVid) {
+        hoverVid = document.createElement('video');
+        hoverVid.className = 'prod-card-hover-video';
+        hoverVid.src = src;
+        hoverVid.muted = true;
+        hoverVid.loop = true;
+        hoverVid.playsInline = true;
+        hoverVid.preload = 'auto';
+        hoverVid.setAttribute('aria-hidden', 'true');
+        mediaBox.appendChild(hoverVid);
+      }
+      hoverVid.play().then(() => {
+        if (hoverVid) hoverVid.classList.add('is-playing');
+      }).catch(() => {});
+    });
+
+    card.addEventListener('mouseleave', () => {
+      if (hoverVid) {
+        hoverVid.classList.remove('is-playing');
+        hoverVid.pause();
+      }
+    });
+  });
+}
+
+function clearProductModalMedia(galleryEl) {
+  if (!galleryEl) return;
+  galleryEl.querySelectorAll('video').forEach(v => {
+    try {
+      v.pause();
+      v.removeAttribute('src');
+      v.load();
+    } catch (_) {}
+  });
+  galleryEl.querySelectorAll('iframe').forEach(f => {
+    try { f.src = 'about:blank'; } catch (_) {}
+  });
+}
+
+function renderProductModalGallery(galleryEl, product) {
+  if (!galleryEl || !product) return;
+  clearProductModalMedia(galleryEl);
+
+  const info = getProductMediaInfo(product);
+  const alt = _escapeMediaAttr(`${product.name || 'Creation'} - Bloom&blush`);
+
+  if (!info.hasVideo) {
+    galleryEl.classList.remove('has-video-mode');
+    galleryEl.innerHTML = `<img src="${_escapeMediaAttr(info.image)}" alt="${alt}" id="modal-img" onerror="this.src='assets/images/hero.jpg'">`;
+    return;
+  }
+
+  galleryEl.classList.add('has-video-mode');
+  const initialTab = info.defaultModalTab;
+
+  const videoMarkup = info.ytId
+    ? `<iframe class="modal-product-iframe" src="https://www.youtube.com/embed/${_escapeMediaAttr(info.ytId)}?rel=0&playsinline=1" title="${alt}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`
+    : `<div class="modal-video-stage">
+        <video id="modal-product-video" class="modal-product-video" src="${_escapeMediaAttr(info.videoUrl)}" poster="${_escapeMediaAttr(info.poster)}" controls playsinline loop muted preload="metadata" aria-label="${alt} video"></video>
+        <button type="button" class="modal-vid-sound-btn" id="btn-modal-vid-sound" aria-label="Toggle video sound">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27l4.73 4.73H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>
+          <span>Tap for Sound</span>
+        </button>
+      </div>`;
+
+  const switcherHtml = info.hasPhoto
+    ? `<div class="modal-media-switcher" role="tablist" aria-label="Product media view">
+        <button type="button" class="modal-media-tab ${initialTab === 'video' ? 'active' : ''}" data-media-tab="video" role="tab" aria-selected="${initialTab === 'video'}">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+          <span>Video</span>
+        </button>
+        <button type="button" class="modal-media-tab ${initialTab === 'photo' ? 'active' : ''}" data-media-tab="photo" role="tab" aria-selected="${initialTab === 'photo'}">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+          <span>Photo</span>
+        </button>
+      </div>`
+    : '';
+
+  galleryEl.innerHTML = `
+    <div class="modal-media-panel" data-panel="video" style="display: ${initialTab === 'video' ? 'flex' : 'none'};">
+      ${videoMarkup}
+    </div>
+    <div class="modal-media-panel" data-panel="photo" style="display: ${initialTab === 'photo' ? 'flex' : 'none'};">
+      <img src="${_escapeMediaAttr(info.image)}" alt="${alt}" id="modal-img" onerror="this.src='assets/images/hero.jpg'">
+    </div>
+    ${switcherHtml}
+  `;
+
+  const videoEl = galleryEl.querySelector('#modal-product-video');
+  const soundBtn = galleryEl.querySelector('#btn-modal-vid-sound');
+
+  if (videoEl && initialTab === 'video') {
+    videoEl.play().catch(() => {});
+  }
+
+  if (soundBtn && videoEl) {
+    soundBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      videoEl.muted = !videoEl.muted;
+      if (!videoEl.muted) {
+        soundBtn.innerHTML = `
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
+          <span>Sound On</span>
+        `;
+        videoEl.play().catch(() => {});
+      } else {
+        soundBtn.innerHTML = `
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27l4.73 4.73H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>
+          <span>Tap for Sound</span>
+        `;
+      }
+    });
+  }
+
+  galleryEl.querySelectorAll('.modal-media-tab').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const target = btn.dataset.mediaTab;
+      galleryEl.querySelectorAll('.modal-media-tab').forEach(t => {
+        const isActive = t.dataset.mediaTab === target;
+        t.classList.toggle('active', isActive);
+        t.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      });
+      galleryEl.querySelectorAll('.modal-media-panel').forEach(panel => {
+        panel.style.display = panel.dataset.panel === target ? 'flex' : 'none';
+      });
+      if (target === 'video') {
+        if (videoEl) videoEl.play().catch(() => {});
+      } else {
+        if (videoEl) videoEl.pause();
+      }
+    });
+  });
+}
+

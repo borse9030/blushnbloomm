@@ -33,62 +33,224 @@ document.addEventListener('DOMContentLoaded', () => {
   initScrollToning();
   initButtonPops();
 
-  // Load & Sync collections, products, portfolio, and achievements dynamically
+  // Load & Sync collections, products, portfolio, achievements, and hero slides dynamically
   loadCollectionsData();
   loadProductsData();
   loadPortfolioData();
   loadAchievementsData();
+  loadHeroData();
   setupSyncListeners();
 });
 
 /**
- * 01. Hero Slider Component (01 / 03 Controls)
+ * 01. Dynamic Hero Carousel Controller (Photos, Videos, Swipe, Live Admin Sync)
  */
-function initHeroSlider() {
-  const slides = [
-    'assets/images/hero.jpg',
-    'assets/images/wedding_trousseau.jpg',
-    'assets/images/money_garland_model.jpg'
-  ];
+let _heroSliderState = {
+  currentSlide: 0,
+  timer: null,
+  slides: [],
+  autoplaySeconds: 7,
+  scriptText: 'Gifts\nFlowers\nMemories\nForever',
+  bound: false
+};
 
-  let currentSlide = 0;
+function getNormalizedHeroConfig(raw) {
+  const fallback = (typeof DEFAULT_HERO_CONFIG !== 'undefined')
+    ? DEFAULT_HERO_CONFIG
+    : {
+        autoplaySeconds: 7,
+        scriptText: 'Gifts\nFlowers\nMemories\nForever',
+        slides: [
+          { id: 'hero-slide-1', mediaType: 'image', image: 'assets/images/hero.jpg', alt: 'Bloom&blush Luxury Gifting and Floral Suite', order: 1 },
+          { id: 'hero-slide-2', mediaType: 'image', image: 'assets/images/wedding_trousseau.jpg', alt: 'Opulent Velvet Bridal Trousseau Suite', order: 2 },
+          { id: 'hero-slide-3', mediaType: 'image', image: 'assets/images/money_garland.jpg', alt: 'Handcrafted Ceremonial Money Garland', order: 3 }
+        ]
+      };
+
+  const base = raw && typeof raw === 'object' ? raw : {};
+  let slides = Array.isArray(base.slides) && base.slides.length > 0
+    ? base.slides.map((s, idx) => ({
+        id: s.id || `hero-slide-${idx + 1}`,
+        mediaType: s.mediaType === 'video' && s.videoUrl ? 'video' : 'image',
+        image: (s.image || '').trim() || (s.videoPoster || '').trim() || 'assets/images/hero.jpg',
+        videoUrl: (s.videoUrl || '').trim(),
+        videoPoster: (s.videoPoster || '').trim(),
+        alt: (s.alt || '').trim() || 'Bloom&blush Luxury Gifting and Floral Suite',
+        order: typeof s.order === 'number' ? s.order : (idx + 1)
+      }))
+    : JSON.parse(JSON.stringify(fallback.slides));
+
+  slides.sort((a, b) => (a.order || 0) - (b.order || 0));
+  const sec = Number(base.autoplaySeconds);
+  return {
+    autoplaySeconds: isFinite(sec) && sec >= 0 ? Math.min(30, Math.round(sec)) : 7,
+    scriptText: (typeof base.scriptText === 'string' && base.scriptText.trim()) ? base.scriptText : fallback.scriptText,
+    slides
+  };
+}
+
+function updateHeroRibbonText(text) {
+  const ribbonEl = document.querySelector('.hero-script-ribbon');
+  if (!ribbonEl) return;
+  const safeLines = String(text || 'Gifts\nFlowers\nMemories\nForever')
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean)
+    .map(line => escapeHtml(line));
+  ribbonEl.innerHTML = safeLines.join('<br>');
+}
+
+function renderHeroSlide(idx, animate = true) {
+  const frame = document.getElementById('hero-media-frame');
+  const imgEl = document.getElementById('hero-carousel-img');
+  const counterEl = document.getElementById('hero-slide-counter');
+  const slides = _heroSliderState.slides;
+  if (!frame || !imgEl || !counterEl || !slides.length) return;
+
+  _heroSliderState.currentSlide = (idx + slides.length) % slides.length;
+  const active = slides[_heroSliderState.currentSlide];
+  const curNum = String(_heroSliderState.currentSlide + 1).padStart(2, '0');
+  const totNum = String(slides.length).padStart(2, '0');
+  counterEl.textContent = `${curNum} / ${totNum}`;
+
+  const arrowsEl = document.querySelector('.hero-slider-arrows');
+  if (arrowsEl) {
+    arrowsEl.style.display = slides.length > 1 ? '' : 'none';
+  }
+
+  let vidEl = frame.querySelector('#hero-carousel-video');
+  const applyMedia = () => {
+    if (active.mediaType === 'video' && active.videoUrl) {
+      imgEl.style.display = 'none';
+      if (!vidEl) {
+        vidEl = document.createElement('video');
+        vidEl.id = 'hero-carousel-video';
+        vidEl.className = 'hero-main-img hero-main-video';
+        vidEl.muted = true;
+        vidEl.loop = true;
+        vidEl.playsInline = true;
+        vidEl.autoplay = true;
+        vidEl.preload = 'metadata';
+        frame.insertBefore(vidEl, frame.querySelector('.hero-script-ribbon') || null);
+      }
+      if (vidEl.getAttribute('src') !== active.videoUrl) {
+        vidEl.src = active.videoUrl;
+      }
+      vidEl.poster = active.videoPoster || active.image || 'assets/images/hero.jpg';
+      vidEl.setAttribute('aria-label', active.alt || 'Bloom&blush video showcase');
+      vidEl.style.display = 'block';
+      vidEl.style.opacity = '1';
+      vidEl.style.transform = 'scale(1)';
+      vidEl.play().catch(() => {});
+    } else {
+      if (vidEl) {
+        try { vidEl.pause(); } catch (_) {}
+        vidEl.style.display = 'none';
+      }
+      imgEl.style.display = 'block';
+      imgEl.src = active.image || 'assets/images/hero.jpg';
+      imgEl.alt = active.alt || 'Bloom&blush Luxury Gifting and Floral Suite';
+      imgEl.style.opacity = '1';
+      imgEl.style.transform = 'scale(1)';
+    }
+  };
+
+  if (!animate) {
+    applyMedia();
+    return;
+  }
+
+  const targetOut = (imgEl.style.display !== 'none') ? imgEl : vidEl;
+  if (targetOut) {
+    targetOut.style.transition = 'opacity 0.35s ease, transform 0.35s cubic-bezier(0.16, 1, 0.3, 1)';
+    targetOut.style.opacity = '0.28';
+    targetOut.style.transform = 'scale(0.985)';
+  }
+  setTimeout(applyMedia, 180);
+}
+
+function restartHeroAutoplay() {
+  if (_heroSliderState.timer) {
+    clearInterval(_heroSliderState.timer);
+    _heroSliderState.timer = null;
+  }
+  if (_heroSliderState.slides.length > 1 && _heroSliderState.autoplaySeconds > 0) {
+    _heroSliderState.timer = setInterval(() => {
+      renderHeroSlide(_heroSliderState.currentSlide + 1, true);
+    }, _heroSliderState.autoplaySeconds * 1000);
+  }
+}
+
+function applyHeroConfig(rawConfig, animate = false) {
+  const normalized = getNormalizedHeroConfig(rawConfig);
+  if (typeof HERO_CONFIG !== 'undefined') {
+    HERO_CONFIG = normalized;
+  }
+  _heroSliderState.slides = normalized.slides;
+  _heroSliderState.autoplaySeconds = normalized.autoplaySeconds;
+  _heroSliderState.scriptText = normalized.scriptText;
+
+  updateHeroRibbonText(normalized.scriptText);
+  const safeIdx = Math.min(_heroSliderState.currentSlide, normalized.slides.length - 1);
+  renderHeroSlide(Math.max(0, safeIdx), animate);
+  restartHeroAutoplay();
+}
+
+function initHeroSlider() {
   const imgEl = document.getElementById('hero-carousel-img');
   const counterEl = document.getElementById('hero-slide-counter');
   const prevBtn = document.getElementById('hero-prev-btn');
   const nextBtn = document.getElementById('hero-next-btn');
-
+  const frame = document.getElementById('hero-media-frame');
   if (!imgEl || !counterEl) return;
 
-  function setSlide(idx) {
-    currentSlide = (idx + slides.length) % slides.length;
-    imgEl.style.transition = 'opacity 0.45s ease, transform 0.45s cubic-bezier(0.16, 1, 0.3, 1)';
-    imgEl.style.opacity = '0.3';
-    imgEl.style.transform = 'scale(0.98)';
-    setTimeout(() => {
-      imgEl.src = slides[currentSlide];
-      imgEl.style.opacity = '1';
-      imgEl.style.transform = 'scale(1)';
-    }, 200);
-    counterEl.textContent = `0${currentSlide + 1} / 03`;
+  if (!_heroSliderState.bound) {
+    _heroSliderState.bound = true;
+
+    if (prevBtn) {
+      prevBtn.addEventListener('click', () => {
+        renderHeroSlide(_heroSliderState.currentSlide - 1, true);
+        restartHeroAutoplay();
+      });
+    }
+    if (nextBtn) {
+      nextBtn.addEventListener('click', () => {
+        renderHeroSlide(_heroSliderState.currentSlide + 1, true);
+        restartHeroAutoplay();
+      });
+    }
+
+    if (frame) {
+      frame.addEventListener('mouseenter', () => {
+        if (_heroSliderState.timer) {
+          clearInterval(_heroSliderState.timer);
+          _heroSliderState.timer = null;
+        }
+      });
+      frame.addEventListener('mouseleave', () => restartHeroAutoplay());
+
+      // Touch swipe support for mobile/tablet users
+      let touchStartX = 0;
+      let touchStartY = 0;
+      frame.addEventListener('touchstart', (e) => {
+        if (e.touches && e.touches[0]) {
+          touchStartX = e.touches[0].clientX;
+          touchStartY = e.touches[0].clientY;
+        }
+      }, { passive: true });
+      frame.addEventListener('touchend', (e) => {
+        if (!e.changedTouches || !e.changedTouches[0] || _heroSliderState.slides.length <= 1) return;
+        const dx = e.changedTouches[0].clientX - touchStartX;
+        const dy = e.changedTouches[0].clientY - touchStartY;
+        if (Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy)) {
+          renderHeroSlide(_heroSliderState.currentSlide + (dx < 0 ? 1 : -1), true);
+          restartHeroAutoplay();
+        }
+      }, { passive: true });
+    }
   }
 
-  if (prevBtn) {
-    prevBtn.addEventListener('click', () => setSlide(currentSlide - 1));
-  }
-  if (nextBtn) {
-    nextBtn.addEventListener('click', () => setSlide(currentSlide + 1));
-  }
-
-  // Auto advance every 7s
-  let timer = setInterval(() => setSlide(currentSlide + 1), 7000);
-  const frame = document.getElementById('hero-media-frame');
-  if (frame) {
-    frame.addEventListener('mouseenter', () => clearInterval(timer));
-    frame.addEventListener('mouseleave', () => {
-      clearInterval(timer);
-      timer = setInterval(() => setSlide(currentSlide + 1), 7000);
-    });
-  }
+  applyHeroConfig(typeof HERO_CONFIG !== 'undefined' ? HERO_CONFIG : null, false);
 }
 
 /**
@@ -129,10 +291,18 @@ function renderCollectionsGrid(selectedId = 'all') {
     ? COLLECTIONS 
     : COLLECTIONS.filter(c => c.id === selectedId);
 
-  container.innerHTML = items.map(col => `
+  container.innerHTML = items.map(col => {
+    const info = typeof getProductMediaInfo === 'function' ? getProductMediaInfo(col) : null;
+    const hoverAttr = (info && info.enableHoverPreview) ? ` data-hover-video="${escapeHtml(info.videoUrl)}"` : '';
+    const mediaHtml = (info && info.showVideoOnCard)
+      ? `<video class="prod-card-video" src="${escapeHtml(info.videoUrl)}" poster="${escapeHtml(info.poster)}" muted loop playsinline autoplay preload="metadata" aria-label="${escapeHtml(col.title)}"></video>
+         <span class="prod-video-pill col-video-pill"><svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Playing</span></span>`
+      : `<img src="${escapeHtml((info && info.image) || col.image)}" alt="${escapeHtml(col.title)} - Bloom&blush Pune" loading="lazy" onerror="this.src='assets/images/hero.jpg'">
+         ${(info && info.hasVideo) ? `<span class="prod-video-pill col-video-pill"><svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Video</span></span>` : ''}`;
+    return `
     <article class="collection-editorial-card js-tilt-card js-explore-col" data-collection="${col.id}" title="Click to open dedicated ${col.title} showcase">
-      <div class="col-card-media">
-        <img src="${col.image}" alt="${col.title} - Bloom&blush Pune" loading="lazy">
+      <div class="col-card-media"${hoverAttr}>
+        ${mediaHtml}
         <span class="col-card-view-badge">Dedicated Showcase &rarr;</span>
       </div>
       <div class="col-card-footer">
@@ -141,8 +311,12 @@ function renderCollectionsGrid(selectedId = 'all') {
           &rarr;
         </button>
       </div>
-    </article>
-  `).join('');
+    </article>`;
+  }).join('');
+
+  if (typeof bindProductCardHoverVideos === 'function') {
+    bindProductCardHoverVideos(container);
+  }
 
   // Handle click on collection card -> Navigate directly to dedicated category page
   container.querySelectorAll('.js-explore-col, .js-col-arrow').forEach(el => {
@@ -204,26 +378,38 @@ function renderProducts(filterCollectionId = 'all') {
     container.innerHTML = `
       <div class="featured-creations-editorial-grid">
         <!-- Left: Large Featured Highlight -->
+        ${(() => {
+          const fInfo = typeof getProductMediaInfo === 'function' ? getProductMediaInfo(featuredProduct) : null;
+          const hoverAttr = (fInfo && fInfo.enableHoverPreview) ? ` data-hover-video="${escapeHtml(fInfo.videoUrl)}"` : '';
+          const mediaInner = typeof renderProductCardMediaHtml === 'function'
+            ? renderProductCardMediaHtml(featuredProduct, { alt: `${featuredProduct.name} - Bloom&blush` })
+            : `<span class="featured-badge-overlay">${escapeHtml(featuredProduct.badge || 'Bridal Favorite')}</span><img src="${escapeHtml(featuredProduct.image)}" alt="${escapeHtml(featuredProduct.name)} - Bloom&blush" loading="lazy">`;
+          return `
         <article class="creation-featured-large js-tilt-card js-open-product" data-product-id="${featuredProduct.id}">
-          <div class="creation-featured-media">
-            <span class="featured-badge-overlay">${featuredProduct.badge || 'Bridal Favorite'}</span>
-            <img src="${featuredProduct.image}" alt="${featuredProduct.name} - Bloom&blush" loading="lazy">
+          <div class="creation-featured-media"${hoverAttr}>
+            ${mediaInner}
           </div>
           <div class="creation-card-info">
             <h3 class="creation-card-title">${featuredProduct.name}</h3>
             <p class="creation-card-desc">${featuredProduct.shortDesc}</p>
             <button type="button" class="btn-editorial-pill js-open-product-btn" data-product-id="${featuredProduct.id}">
-              <span>View Details</span>
+              <span>${(fInfo && fInfo.hasVideo) ? 'Watch & View Details' : 'View Details'}</span>
               <svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M5 12h14M12 5l7 7-7 7"/></svg>
             </button>
           </div>
-        </article>
+        </article>`;
+        })()}
 
         <!-- Right: 3 Stacked Editorial Creations -->
         <div class="creations-sub-grid">
-          ${compactProducts.map(p => `
+          ${compactProducts.map(p => {
+            const cInfo = typeof getProductMediaInfo === 'function' ? getProductMediaInfo(p) : { image: p.image, hasVideo: false };
+            return `
             <article class="creation-editorial-compact js-tilt-card js-open-product" data-product-id="${p.id}">
-              <img src="${p.image}" alt="${p.name} - Bloom&blush" class="compact-thumb" loading="lazy">
+              <div class="compact-thumb-wrap">
+                <img src="${escapeHtml(cInfo.image)}" alt="${escapeHtml(p.name)} - Bloom&blush" class="compact-thumb" loading="lazy" onerror="this.src='assets/images/hero.jpg'">
+                ${cInfo.hasVideo ? '<span class="compact-video-dot" title="Video available" aria-label="Video available"><svg viewBox="0 0 24 24" width="10" height="10" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>' : ''}
+              </div>
               <div class="compact-info">
                 <span class="compact-category">${p.category}</span>
                 <h4 class="compact-title">${p.name}</h4>
@@ -231,8 +417,8 @@ function renderProducts(filterCollectionId = 'all') {
               <button type="button" class="btn-circle-arrow js-open-product-btn" data-product-id="${p.id}" aria-label="View ${p.name}">
                 &rarr;
               </button>
-            </article>
-          `).join('')}
+            </article>`;
+          }).join('')}
         </div>
       </div>
     `;
@@ -240,11 +426,16 @@ function renderProducts(filterCollectionId = 'all') {
     // When filtered by specific collection, render a spacious editorial 3-column grid
     container.innerHTML = `
       <div class="creations-filtered-grid">
-        ${filtered.map(p => `
+        ${filtered.map(p => {
+          const pInfo = typeof getProductMediaInfo === 'function' ? getProductMediaInfo(p) : null;
+          const hoverAttr = (pInfo && pInfo.enableHoverPreview) ? ` data-hover-video="${escapeHtml(pInfo.videoUrl)}"` : '';
+          const mediaInner = typeof renderProductCardMediaHtml === 'function'
+            ? renderProductCardMediaHtml(p, { alt: `${p.name} - Bloom&blush`, badgeStyle: 'top:10px;left:10px;' })
+            : `${p.badge ? `<span class="featured-badge-overlay" style="top:10px;left:10px;">${p.badge}</span>` : ''}<img src="${p.image}" alt="${p.name} - Bloom&blush" loading="lazy">`;
+          return `
           <article class="collection-editorial-card js-tilt-card js-open-product" data-product-id="${p.id}">
-            <div class="col-card-media">
-              ${p.badge ? `<span class="featured-badge-overlay" style="top:10px;left:10px;">${p.badge}</span>` : ''}
-              <img src="${p.image}" alt="${p.name} - Bloom&blush" loading="lazy">
+            <div class="col-card-media"${hoverAttr}>
+              ${mediaInner}
             </div>
             <div class="col-card-footer" style="flex-direction: column; align-items: flex-start; gap: 0.5rem;">
               <span class="compact-category">${p.category}</span>
@@ -258,10 +449,14 @@ function renderProducts(filterCollectionId = 'all') {
                 </button>
               </div>
             </div>
-          </article>
-        `).join('')}
+          </article>`;
+        }).join('')}
       </div>
     `;
+  }
+
+  if (typeof bindProductCardHoverVideos === 'function') {
+    bindProductCardHoverVideos(container);
   }
 
   // Bind Open Product triggers on cards and buttons
@@ -1242,7 +1437,10 @@ function openProductModal(productId) {
   const modalWaBtn = document.getElementById('modal-wa-btn');
   const mobileStickyWaBtn = document.getElementById('mobile-sticky-wa-btn');
 
-  if (modalImg) {
+  const modalGallery = document.querySelector('#product-modal-backdrop .modal-gallery');
+  if (modalGallery && typeof renderProductModalGallery === 'function') {
+    renderProductModalGallery(modalGallery, product);
+  } else if (modalImg) {
     modalImg.src = product.image;
     modalImg.alt = `${product.name} - Bloom&blush`;
   }
@@ -1290,7 +1488,13 @@ function openProductModal(productId) {
 
 function closeProductModal() {
   const backdrop = document.getElementById('product-modal-backdrop');
-  if (backdrop) backdrop.classList.remove('open');
+  if (backdrop) {
+    const galleryEl = backdrop.querySelector('.modal-gallery');
+    if (galleryEl && typeof clearProductModalMedia === 'function') {
+      clearProductModalMedia(galleryEl);
+    }
+    backdrop.classList.remove('open');
+  }
   document.body.classList.remove('modal-open');
   currentOpenProductId = null;
   if (window.location.hash.startsWith('#product-')) {
@@ -1543,6 +1747,16 @@ function restoreCachedData() {
       }
     }
   } catch (e) {}
+
+  try {
+    const cHero = localStorage.getItem('bloom_hero_slides');
+    if (cHero) {
+      const parsed = JSON.parse(cHero);
+      if (parsed && Array.isArray(parsed.slides) && parsed.slides.length > 0 && typeof HERO_CONFIG !== 'undefined') {
+        HERO_CONFIG = getNormalizedHeroConfig(parsed);
+      }
+    }
+  } catch (e) {}
 }
 
 async function loadCollectionsData() {
@@ -1709,6 +1923,26 @@ async function loadAchievementsData() {
   }
 }
 
+async function loadHeroData() {
+  if (typeof firestoreDb !== 'undefined' && firestoreDb) {
+    try {
+      firestoreDb.collection('settings').doc('hero').onSnapshot((doc) => {
+        if (doc.exists && doc.data()) {
+          const cfg = getNormalizedHeroConfig(doc.data());
+          try {
+            localStorage.setItem('bloom_hero_slides', JSON.stringify(cfg));
+          } catch (err) {}
+          applyHeroConfig(cfg, false);
+        }
+      }, (err) => {
+        console.warn('Firestore hero listener notice:', err.message);
+      });
+    } catch (e) {
+      console.warn('Firestore hero init notice:', e);
+    }
+  }
+}
+
 function setupSyncListeners() {
   // Cross-tab BroadcastChannel Listeners
   if ('BroadcastChannel' in window) {
@@ -1746,6 +1980,13 @@ function setupSyncListeners() {
         if (event.data && event.data.type === 'ACHIEVEMENTS_UPDATED' && Array.isArray(event.data.achievements)) {
           ACHIEVEMENTS = event.data.achievements;
           renderAchievements('all');
+        }
+      };
+
+      const bcHero = new BroadcastChannel('bloom_hero_sync');
+      bcHero.onmessage = (event) => {
+        if (event.data && event.data.type === 'HERO_UPDATED' && event.data.hero) {
+          applyHeroConfig(event.data.hero, false);
         }
       };
     } catch (err) {
@@ -1789,6 +2030,13 @@ function setupSyncListeners() {
         if (Array.isArray(parsed)) {
           ACHIEVEMENTS = parsed;
           renderAchievements('all');
+        }
+      } catch (err) {}
+    } else if (e.key === 'bloom_hero_slides' && e.newValue) {
+      try {
+        const parsed = JSON.parse(e.newValue);
+        if (parsed && Array.isArray(parsed.slides)) {
+          applyHeroConfig(parsed, false);
         }
       } catch (err) {}
     }

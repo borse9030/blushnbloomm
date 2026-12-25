@@ -269,8 +269,36 @@ function renderCategory(catId, updateUrl = true) {
   if (heroLead) heroLead.textContent = colObj?.shortDesc || meta.lead;
   if (heroBadge) heroBadge.textContent = meta.eyebrow;
   if (heroImg) {
-    heroImg.src = displayImage;
-    heroImg.alt = `${displayTitle} - Bloom&blush Pune`;
+    const heroFrame = heroImg.closest('.cat-media-frame');
+    const colMediaInfo = (colObj && typeof getProductMediaInfo === 'function') ? getProductMediaInfo(colObj) : null;
+    if (heroFrame) {
+      const oldVid = heroFrame.querySelector('.cat-hero-video');
+      if (oldVid) {
+        try { oldVid.pause(); } catch (_) {}
+        oldVid.remove();
+      }
+      if (colMediaInfo && colMediaInfo.hasDirectVideo && colMediaInfo.mode !== 'photo-first') {
+        heroImg.style.display = 'none';
+        const vidEl = document.createElement('video');
+        vidEl.className = 'cat-hero-video';
+        vidEl.src = colMediaInfo.videoUrl;
+        vidEl.poster = colMediaInfo.poster || displayImage;
+        vidEl.muted = true;
+        vidEl.loop = true;
+        vidEl.autoplay = true;
+        vidEl.playsInline = true;
+        vidEl.setAttribute('aria-label', `${displayTitle} video showcase`);
+        heroFrame.insertBefore(vidEl, heroFrame.firstChild);
+        vidEl.play().catch(() => {});
+      } else {
+        heroImg.style.display = '';
+        heroImg.src = (colMediaInfo && colMediaInfo.image) || displayImage;
+        heroImg.alt = `${displayTitle} - Bloom&blush Pune`;
+      }
+    } else {
+      heroImg.src = displayImage;
+      heroImg.alt = `${displayTitle} - Bloom&blush Pune`;
+    }
   }
   if (scriptRibbon) scriptRibbon.innerHTML = meta.scriptText;
 
@@ -389,14 +417,19 @@ function renderCategoryProducts(catId, categoryName) {
     const waProductText = `Hello Siddhi, I saw "${p.name}"${priceSnippet} in your ${categoryName} collection on Bloom&blush and would love to enquire!`;
     const waItemUrl = `https://wa.me/${CONFIG.whatsappNumber}?text=${encodeURIComponent(waProductText)}`;
 
+    const pInfo = typeof getProductMediaInfo === 'function' ? getProductMediaInfo(p) : null;
+    const hoverAttr = (pInfo && pInfo.enableHoverPreview) ? ` data-hover-video="${escapeHtml(pInfo.videoUrl)}"` : '';
+    const mediaInner = typeof renderProductCardMediaHtml === 'function'
+      ? renderProductCardMediaHtml(p, { alt: `${p.name} - Bloom&blush` })
+      : `${p.badge ? `<span class="featured-badge-overlay">${escapeHtml(p.badge)}</span>` : ''}<img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)} - Bloom&blush" loading="lazy" onerror="this.src='assets/images/hero.jpg'">`;
+
     return `
       <article class="cat-product-card js-tilt-card js-open-product" data-product-id="${p.id}" tabindex="0" role="button" aria-label="View ${escapeHtml(p.name)}">
-        <div class="cat-product-media">
-          ${p.badge ? `<span class="featured-badge-overlay">${escapeHtml(p.badge)}</span>` : ''}
-          <img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)} - Bloom&blush" loading="lazy" onerror="this.src='assets/images/hero.jpg'">
+        <div class="cat-product-media"${hoverAttr}>
+          ${mediaInner}
           <div class="cat-product-hover-overlay">
             <span class="btn-editorial-pill" style="pointer-events: none;">
-              <span>View Specifications &rarr;</span>
+              <span>${(pInfo && pInfo.hasVideo) ? 'Watch Video & Specs &rarr;' : 'View Specifications &rarr;'}</span>
             </span>
           </div>
         </div>
@@ -429,6 +462,10 @@ function renderCategoryProducts(catId, categoryName) {
       </article>
     `;
   }).join('');
+
+  if (typeof bindProductCardHoverVideos === 'function') {
+    bindProductCardHoverVideos(grid);
+  }
 
   // Attach click handler for product details modal
   grid.querySelectorAll('.js-open-product').forEach(card => {
@@ -499,7 +536,10 @@ function openProductModal(productId) {
   const modalSpecsTable = document.getElementById('modal-specs-table');
   const modalWaBtn = document.getElementById('modal-wa-btn');
 
-  if (modalImg) {
+  const modalGallery = document.querySelector('#product-modal-backdrop .modal-gallery');
+  if (modalGallery && typeof renderProductModalGallery === 'function') {
+    renderProductModalGallery(modalGallery, product);
+  } else if (modalImg) {
     modalImg.src = product.image;
     modalImg.alt = `${product.name} - Bloom&blush`;
   }
@@ -550,7 +590,13 @@ function openProductModal(productId) {
 
 function closeProductModal() {
   const backdrop = document.getElementById('product-modal-backdrop');
-  if (backdrop) backdrop.classList.remove('open');
+  if (backdrop) {
+    const galleryEl = backdrop.querySelector('.modal-gallery');
+    if (galleryEl && typeof clearProductModalMedia === 'function') {
+      clearProductModalMedia(galleryEl);
+    }
+    backdrop.classList.remove('open');
+  }
   document.body.classList.remove('modal-open');
 }
 

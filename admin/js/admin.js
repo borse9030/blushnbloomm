@@ -10,6 +10,8 @@ let COLLECTIONS = [];
 let ACTIVE_COL_SEARCH = '';
 let EDITING_COLLECTION_ID = null;
 let DELETING_COL_ID = null;
+let ACTIVE_COL_UPLOADS = 0;
+let LAST_COL_VIDEO_STATS = null;
 let broadcastColChannel = null;
 
 // Global State: Products / Creations
@@ -18,6 +20,8 @@ let ACTIVE_CATEGORY = 'all';
 let SEARCH_QUERY = '';
 let SORT_BY = 'default';
 let EDITING_PRODUCT_ID = null;
+let ACTIVE_PRODUCT_UPLOADS = 0;
+let LAST_PROD_VIDEO_STATS = null;
 let broadcastSyncChannel = null;
 
 // Global State: Instagram Portfolio
@@ -37,6 +41,47 @@ let EDITING_ACHIEVE_ID = null;
 let DELETING_ACHIEVE_ID = null;
 let CURRENT_ACTIVE_TAB = 'products';
 let broadcastAchieveChannel = null;
+
+// Global State: Homepage Hero Swipe Showcase
+const DEFAULT_FALLBACK_HERO = {
+  autoplaySeconds: 7,
+  scriptText: "Gifts\nFlowers\nMemories\nForever",
+  slides: [
+    {
+      id: "hero-slide-1",
+      mediaType: "image",
+      image: "assets/images/hero.jpg",
+      videoUrl: "",
+      videoPoster: "",
+      alt: "Bloom&blush Luxury Gifting and Floral Suite",
+      order: 1
+    },
+    {
+      id: "hero-slide-2",
+      mediaType: "image",
+      image: "assets/images/wedding_trousseau.jpg",
+      videoUrl: "",
+      videoPoster: "",
+      alt: "Opulent Velvet Bridal Trousseau Suite",
+      order: 2
+    },
+    {
+      id: "hero-slide-3",
+      mediaType: "image",
+      image: "assets/images/money_garland.jpg",
+      videoUrl: "",
+      videoPoster: "",
+      alt: "Handcrafted Ceremonial Money Garland",
+      order: 3
+    }
+  ]
+};
+let HERO_CONFIG = JSON.parse(JSON.stringify(DEFAULT_FALLBACK_HERO));
+let EDITING_HERO_SLIDE_ID = null;
+let DELETING_HERO_SLIDE_ID = null;
+let ACTIVE_HERO_UPLOADS = 0;
+let LAST_HERO_VIDEO_STATS = null;
+let broadcastHeroChannel = null;
 
 // Default bundled collections fallback - matching authentic collections.json
 const DEFAULT_FALLBACK_COLLECTIONS = [
@@ -668,6 +713,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     initCollectionsAdmin();
     initPortfolioAdmin();
     initAchievementsAdmin();
+    initHeroAdmin();
     initCloudSeedModal();
     initBackupRestore();
     setupEventListeners();
@@ -677,6 +723,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!COLLECTIONS || COLLECTIONS.length === 0) COLLECTIONS = [...DEFAULT_FALLBACK_COLLECTIONS];
     if (!PORTFOLIO || PORTFOLIO.length === 0) PORTFOLIO = [...DEFAULT_FALLBACK_PORTFOLIO];
     if (!ACHIEVEMENTS || ACHIEVEMENTS.length === 0) ACHIEVEMENTS = [...DEFAULT_FALLBACK_ACHIEVEMENTS];
+    if (!HERO_CONFIG || !Array.isArray(HERO_CONFIG.slides) || HERO_CONFIG.slides.length === 0) {
+      HERO_CONFIG = JSON.parse(JSON.stringify(DEFAULT_FALLBACK_HERO));
+    }
 
     updateCategoryDropdowns();
     renderCategoryFilters();
@@ -684,10 +733,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     renderAdminCollections();
     renderAdminPortfolio();
     renderAdminAchievements();
+    renderAdminHero();
     updateStats();
     updateAchievementStats();
     updateCollectionStats();
     updatePortfolioStats();
+    updateHeroStats();
     updateCloudCounters();
 
     // Now asynchronously load from cloud / JSON without blocking initial render
@@ -695,6 +746,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     loadProducts().catch(err => console.warn('Products async load notice:', err));
     loadPortfolio().catch(err => console.warn('Portfolio async load notice:', err));
     loadAchievements().catch(err => console.warn('Achievements async load notice:', err));
+    loadHeroConfig().catch(err => console.warn('Hero async load notice:', err));
   } catch (err) {
     console.error('[Admin Init Failure]', err);
     const countEl = document.getElementById('filtered-count');
@@ -734,6 +786,13 @@ function initSyncChannel() {
       broadcastAchieveChannel.onmessage = (event) => {
         if (event.data && event.data.type === 'ACHIEVEMENTS_UPDATED') {
           loadAchievementsFromLocalStorage(false);
+        }
+      };
+
+      broadcastHeroChannel = new BroadcastChannel('bloom_hero_sync');
+      broadcastHeroChannel.onmessage = (event) => {
+        if (event.data && event.data.type === 'HERO_UPDATED') {
+          loadHeroFromLocalStorage(true);
         }
       };
     } catch (e) {
@@ -945,10 +1004,21 @@ function setupEventListeners() {
 }
 
 /* ===================================================================
-   Image Handling (Upload / Asset Gallery / URL)
+   Image & Video Handling (Upload / Asset Gallery / URL / Auto-Compress)
    =================================================================== */
+function setProductSubmitBusy(isBusy, label = '') {
+  const submitBtn = document.querySelector('#product-form button[type="submit"]');
+  if (!submitBtn) return;
+  if (!submitBtn.dataset.defaultLabel) {
+    submitBtn.dataset.defaultLabel = submitBtn.textContent.trim() || 'Save Creation to Boutique';
+  }
+  submitBtn.disabled = isBusy;
+  submitBtn.textContent = isBusy ? (label || 'Processing Media...') : submitBtn.dataset.defaultLabel;
+}
+
 function setupImageTabs() {
-  const tabs = document.querySelectorAll('.image-source-tabs .tab-btn');
+  // Strictly scoped to #prod-img-tabs so other modals' tabs are never affected
+  const tabs = document.querySelectorAll('#prod-img-tabs .tab-btn');
   const panels = {
     'upload': document.getElementById('img-panel-upload'),
     'asset': document.getElementById('img-panel-asset'),
@@ -966,29 +1036,31 @@ function setupImageTabs() {
     });
   });
 
-  // 1. File Upload handler
-  const fileInput = document.getElementById('prod-image-file');
-  if (fileInput) {
-    fileInput.addEventListener('change', (e) => {
-      const file = e.target.files[0];
-      if (file) {
-        if (file.size > 2.5 * 1024 * 1024) {
-          showToast('Image is larger than 2.5MB. Compressing or smaller image recommended.', 'info');
-        }
-        const reader = new FileReader();
-        reader.onload = (loadEvt) => {
-          setImagePreview(loadEvt.target.result, file.name);
-          document.getElementById('prod-image-final').value = loadEvt.target.result;
-        };
-        reader.readAsDataURL(file);
-      }
+  // Note: #prod-image-file upload is handled by initMediaUploads() via R2Storage (with WebP compression)
+  // Avoid attaching a duplicate FileReader listener here.
+
+  // Remove Photo button
+  const removeImgBtn = document.getElementById('btn-remove-prod-image');
+  if (removeImgBtn) {
+    removeImgBtn.addEventListener('click', () => {
+      const finalInput = document.getElementById('prod-image-final');
+      const fileInput = document.getElementById('prod-image-file');
+      const urlInput = document.getElementById('prod-image-url');
+      const assetSelect = document.getElementById('prod-asset-select');
+      const container = document.getElementById('prod-image-preview-container');
+      const thumb = document.getElementById('prod-img-preview-thumb');
+      if (finalInput) finalInput.value = '';
+      if (fileInput) fileInput.value = '';
+      if (urlInput) urlInput.value = '';
+      if (assetSelect) assetSelect.value = '';
+      if (thumb) thumb.src = '';
+      if (container) container.style.display = 'none';
     });
   }
 
   // 2. Asset Gallery selector
   const assetSelect = document.getElementById('prod-asset-select');
   if (assetSelect) {
-    // Populate bundled options
     assetSelect.innerHTML = '<option value="">-- Choose from existing photography --</option>';
     BUNDLED_ASSETS.forEach(item => {
       const opt = document.createElement('option');
@@ -998,9 +1070,8 @@ function setupImageTabs() {
     });
     assetSelect.addEventListener('change', () => {
       if (assetSelect.value) {
-        const fullRel = assetSelect.value.startsWith('assets/') ? assetSelect.value : assetSelect.value;
-        setImagePreview(fullRel, assetSelect.options[assetSelect.selectedIndex].text);
-        document.getElementById('prod-image-final').value = fullRel;
+        setImagePreview(assetSelect.value, assetSelect.options[assetSelect.selectedIndex].text);
+        document.getElementById('prod-image-final').value = assetSelect.value;
       }
     });
   }
@@ -1015,6 +1086,209 @@ function setupImageTabs() {
       }
     });
   }
+
+  // Wire Product Video tabs & compression/upload logic
+  setupProductVideoTabs();
+}
+
+function setupProductVideoTabs() {
+  const tabs = document.querySelectorAll('#prod-vid-tabs .tab-btn');
+  const panels = {
+    'prod-vid-upload': document.getElementById('vid-panel-upload'),
+    'prod-vid-asset': document.getElementById('vid-panel-asset'),
+    'prod-vid-url': document.getElementById('vid-panel-url')
+  };
+
+  tabs.forEach(tab => {
+    tab.addEventListener('click', () => {
+      tabs.forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+      const target = tab.dataset.tab;
+      Object.keys(panels).forEach(key => {
+        if (panels[key]) panels[key].style.display = (key === target) ? 'block' : 'none';
+      });
+    });
+  });
+
+  // 1. Local Video Upload with Browser Compression & Auto Poster Extraction
+  const vidFileInput = document.getElementById('prod-video-file');
+  const progressBox = document.getElementById('prod-vid-upload-progress');
+  if (vidFileInput) {
+    vidFileInput.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const fill = progressBox ? progressBox.querySelector('.upload-fill') : null;
+      const text = progressBox ? progressBox.querySelector('.upload-text') : null;
+      if (progressBox) progressBox.style.display = 'block';
+      if (fill) fill.style.width = '2%';
+      if (text) text.textContent = `Analyzing ${file.name}...`;
+
+      ACTIVE_PRODUCT_UPLOADS++;
+      setProductSubmitBusy(true, 'Compressing & Uploading Video...');
+
+      try {
+        if (typeof R2Storage === 'undefined' || typeof R2Storage.uploadVideoWithPoster !== 'function') {
+          throw new Error('Video storage module not loaded.');
+        }
+
+        const result = await R2Storage.uploadVideoWithPoster(file, 'creations', (percent, statusText) => {
+          if (fill) fill.style.width = `${percent}%`;
+          if (text) text.textContent = `${statusText} (${percent}%)`;
+        });
+
+        LAST_PROD_VIDEO_STATS = {
+          originalSize: result.originalSize,
+          compressedSize: result.compressedSize,
+          savingsPercent: result.savingsPercent,
+          duration: result.duration ? Math.round(result.duration) : 0,
+          compressed: result.compressed
+        };
+
+        const posterInput = document.getElementById('prod-video-poster-final');
+        if (posterInput && result.posterUrl) {
+          posterInput.value = result.posterUrl;
+        }
+
+        // Auto-fill card cover image if owner didn't select a separate photo
+        const imgFinal = document.getElementById('prod-image-final');
+        if (imgFinal && !imgFinal.value.trim() && result.posterUrl) {
+          imgFinal.value = result.posterUrl;
+          setImagePreview(result.posterUrl, 'Auto-captured Video Cover (WebP)');
+        }
+
+        const savingsText = result.compressed
+          ? `Compressed ${R2Storage.formatBytes(result.originalSize)} → ${R2Storage.formatBytes(result.compressedSize)} (${result.savingsPercent}% smaller)`
+          : `Optimized size: ${R2Storage.formatBytes(result.compressedSize)}`;
+
+        setProductVideoPreview(result.videoUrl, `Uploaded: ${file.name}`, savingsText);
+        showToast(`Video ready! ${savingsText}`, 'success');
+
+        setTimeout(() => {
+          if (progressBox) progressBox.style.display = 'none';
+        }, 2000);
+      } catch (err) {
+        console.error('[Product Video Upload Error]', err);
+        showToast(`Video upload failed: ${err.message}`, 'error');
+        if (progressBox) progressBox.style.display = 'none';
+        vidFileInput.value = '';
+      } finally {
+        ACTIVE_PRODUCT_UPLOADS = Math.max(0, ACTIVE_PRODUCT_UPLOADS - 1);
+        if (ACTIVE_PRODUCT_UPLOADS === 0) setProductSubmitBusy(false);
+      }
+    });
+  }
+
+  // 2. Studio Video Asset Select
+  const vidAssetSelect = document.getElementById('prod-video-asset-select');
+  if (vidAssetSelect) {
+    vidAssetSelect.addEventListener('change', (e) => {
+      const val = e.target.value.trim();
+      LAST_PROD_VIDEO_STATS = null;
+      if (val) {
+        setProductVideoPreview(val, e.target.options[e.target.selectedIndex].text, 'Bundled Studio Asset (0 extra storage)');
+      } else {
+        clearProductVideoFields();
+      }
+    });
+  }
+
+  // 3. Direct MP4/WebM or YouTube URL
+  const vidUrlInput = document.getElementById('prod-video-url');
+  if (vidUrlInput) {
+    vidUrlInput.addEventListener('input', (e) => {
+      const val = e.target.value.trim();
+      LAST_PROD_VIDEO_STATS = null;
+      if (!val) {
+        clearProductVideoFields(false);
+        return;
+      }
+      const ytId = (typeof R2Storage !== 'undefined' && R2Storage.extractYouTubeId) ? R2Storage.extractYouTubeId(val) : null;
+      if (ytId) {
+        const ytThumb = `https://img.youtube.com/vi/${ytId}/hqdefault.jpg`;
+        const posterInput = document.getElementById('prod-video-poster-final');
+        if (posterInput) posterInput.value = ytThumb;
+        const imgFinal = document.getElementById('prod-image-final');
+        if (imgFinal && !imgFinal.value.trim()) {
+          imgFinal.value = ytThumb;
+          setImagePreview(ytThumb, 'Auto-fetched YouTube Cover');
+        }
+        setProductVideoPreview(val, 'YouTube Video Linked', 'Zero studio storage used');
+      } else if (/^(https?:\/\/|assets\/)/i.test(val)) {
+        setProductVideoPreview(val, 'Direct Video URL', '');
+      }
+    });
+  }
+
+  // Remove Video button
+  const removeVidBtn = document.getElementById('btn-remove-prod-video');
+  if (removeVidBtn) {
+    removeVidBtn.addEventListener('click', () => clearProductVideoFields(true));
+  }
+}
+
+function setProductVideoPreview(url, label = 'Video Ready', savingsText = '') {
+  const container = document.getElementById('prod-video-preview-container');
+  const stage = document.getElementById('prod-vid-preview-stage');
+  const labelEl = document.getElementById('prod-vid-preview-label');
+  const savingsEl = document.getElementById('prod-vid-savings-badge');
+  const finalInput = document.getElementById('prod-video-final');
+  const displayWrap = document.getElementById('prod-media-display-wrap');
+
+  if (finalInput) finalInput.value = url || '';
+
+  if (!url) {
+    if (stage) {
+      const oldVid = stage.querySelector('video');
+      if (oldVid) { oldVid.pause(); oldVid.removeAttribute('src'); }
+      stage.innerHTML = '<video id="prod-vid-preview-thumb" src="" controls muted playsinline preload="metadata"></video>';
+    }
+    if (container) container.style.display = 'none';
+    if (savingsEl) { savingsEl.textContent = ''; savingsEl.style.display = 'none'; }
+    if (displayWrap) displayWrap.style.display = 'none';
+    return;
+  }
+
+  if (stage) {
+    const ytId = (typeof R2Storage !== 'undefined' && R2Storage.extractYouTubeId) ? R2Storage.extractYouTubeId(url) : null;
+    if (ytId) {
+      stage.innerHTML = `<iframe src="https://www.youtube.com/embed/${escapeHtml(ytId)}" allowfullscreen></iframe>`;
+    } else {
+      stage.innerHTML = `<video id="prod-vid-preview-thumb" src="${escapeHtml(url)}" controls muted playsinline preload="metadata"></video>`;
+    }
+  }
+
+  if (labelEl) labelEl.textContent = label;
+  if (savingsEl) {
+    if (savingsText) {
+      savingsEl.textContent = savingsText;
+      savingsEl.style.display = 'inline-flex';
+    } else {
+      savingsEl.textContent = '';
+      savingsEl.style.display = 'none';
+    }
+  }
+  if (container) container.style.display = 'flex';
+  if (displayWrap) displayWrap.style.display = 'block';
+}
+
+function clearProductVideoFields(resetInputs = true) {
+  LAST_PROD_VIDEO_STATS = null;
+  const posterInput = document.getElementById('prod-video-poster-final');
+  const progressBox = document.getElementById('prod-vid-upload-progress');
+  const displaySelect = document.getElementById('prod-media-display');
+  if (posterInput) posterInput.value = '';
+  if (progressBox) progressBox.style.display = 'none';
+  if (resetInputs) {
+    const vidFileInput = document.getElementById('prod-video-file');
+    const vidUrlInput = document.getElementById('prod-video-url');
+    const vidAssetSelect = document.getElementById('prod-video-asset-select');
+    if (vidFileInput) vidFileInput.value = '';
+    if (vidUrlInput) vidUrlInput.value = '';
+    if (vidAssetSelect) vidAssetSelect.value = '';
+    if (displaySelect) displaySelect.value = 'auto';
+  }
+  setProductVideoPreview('');
 }
 
 function setImagePreview(src, label = 'Image selected') {
@@ -1251,14 +1525,22 @@ function renderProducts() {
     const card = document.createElement('div');
     card.className = 'product-admin-card';
 
-    // Format image URL properly for display
-    let displayImg = p.image || 'assets/images/money_garland.jpg';
+    // Format media for display (photo, video poster, or fallback)
+    let displayImg = p.image || p.videoPoster || 'assets/images/money_garland.jpg';
+    const hasVideo = !!(p.videoUrl && p.videoUrl.trim());
+    const videoModeLabel = p.mediaDisplay === 'video-first' ? 'Video First' : (p.mediaDisplay === 'photo-first' ? 'Photo First' : 'Video');
 
     card.innerHTML = `
       <div class="card-image-wrap">
         <img src="${escapeHtml(displayImg)}" alt="${escapeHtml(p.name)}" onerror="this.src='assets/images/money_garland.jpg'">
         ${p.badge ? `<span class="card-badge">${escapeHtml(p.badge)}</span>` : ''}
         <span class="card-category-tag">${escapeHtml(p.category || 'Boutique Creation')}</span>
+        ${hasVideo ? `
+          <span class="card-video-badge" title="Video attached (${escapeHtml(videoModeLabel)})">
+            <svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+            <span>${escapeHtml(videoModeLabel)}</span>
+          </span>
+        ` : ''}
       </div>
       <div class="card-body">
         <h3 class="card-title">${escapeHtml(p.name)}</h3>
@@ -1349,6 +1631,10 @@ function openProductModal(productId = null) {
   form.reset();
   document.getElementById('prod-image-final').value = '';
   document.getElementById('prod-image-preview-container').style.display = 'none';
+  const prodUploadProgress = document.getElementById('prod-upload-progress');
+  if (prodUploadProgress) prodUploadProgress.style.display = 'none';
+  clearProductVideoFields(true);
+  setProductSubmitBusy(false);
 
   // Category select options
   const catSelect = document.getElementById('prod-category-select');
@@ -1413,8 +1699,24 @@ function openProductModal(productId = null) {
     // Image
     if (p.image) {
       document.getElementById('prod-image-final').value = p.image;
-      const previewSrc = p.image;
-      setImagePreview(previewSrc, p.name);
+      setImagePreview(p.image, p.name);
+    }
+
+    // Video & conditional display preference
+    const displaySelect = document.getElementById('prod-media-display');
+    if (displaySelect) displaySelect.value = p.mediaDisplay || 'auto';
+    if (p.videoPoster) {
+      const posterInput = document.getElementById('prod-video-poster-final');
+      if (posterInput) posterInput.value = p.videoPoster;
+    }
+    if (p.videoUrl) {
+      const vidUrlInput = document.getElementById('prod-video-url');
+      if (vidUrlInput) vidUrlInput.value = p.videoUrl;
+      LAST_PROD_VIDEO_STATS = p.videoStats || null;
+      const savingsNote = (p.videoStats && p.videoStats.savingsPercent > 0 && typeof R2Storage !== 'undefined')
+        ? `Compressed ${R2Storage.formatBytes(p.videoStats.originalSize)} → ${R2Storage.formatBytes(p.videoStats.compressedSize)} (${p.videoStats.savingsPercent}% smaller)`
+        : '';
+      setProductVideoPreview(p.videoUrl, `Video: ${p.name}`, savingsNote);
     }
 
     // Customization tags
@@ -1451,6 +1753,11 @@ function openProductModal(productId = null) {
 
 function handleProductFormSubmit(e) {
   e.preventDefault();
+
+  if (ACTIVE_PRODUCT_UPLOADS > 0) {
+    showToast('Please wait for your photo/video compression and upload to finish before saving.', 'info');
+    return;
+  }
 
   const name = document.getElementById('prod-name').value.trim();
   let id = document.getElementById('prod-id').value.trim();
@@ -1491,8 +1798,15 @@ function handleProductFormSubmit(e) {
     id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   }
 
-  // Final image path/URL
+  // Final image & video paths
+  const videoUrl = (document.getElementById('prod-video-final')?.value || '').trim();
+  const videoPoster = (document.getElementById('prod-video-poster-final')?.value || '').trim();
+  const mediaDisplay = videoUrl ? (document.getElementById('prod-media-display')?.value || 'auto') : 'auto';
+
   let imagePath = document.getElementById('prod-image-final').value.trim();
+  if (!imagePath && videoPoster) {
+    imagePath = videoPoster;
+  }
   if (!imagePath) {
     imagePath = 'assets/images/money_garland.jpg'; // fallback
   }
@@ -1520,8 +1834,15 @@ function handleProductFormSubmit(e) {
     customizationOptions,
     suitableOccasions,
     details,
-    image: imagePath
+    image: imagePath,
+    videoUrl: videoUrl || '',
+    videoPoster: videoUrl ? (videoPoster || imagePath) : '',
+    mediaDisplay
   };
+
+  if (videoUrl && LAST_PROD_VIDEO_STATS) {
+    productObj.videoStats = LAST_PROD_VIDEO_STATS;
+  }
 
   if (EDITING_PRODUCT_ID) {
     // Update existing
@@ -1816,6 +2137,9 @@ async function publishToGitHub() {
    =================================================================== */
 function closeAllModals() {
   document.querySelectorAll('.modal-overlay').forEach(modal => {
+    modal.querySelectorAll('video').forEach(v => {
+      try { v.pause(); } catch (_) {}
+    });
     modal.classList.remove('active');
   });
 }
@@ -1926,24 +2250,27 @@ function initTabNavigation() {
   const tabProducts = document.getElementById('tab-nav-products');
   const tabPortfolio = document.getElementById('tab-nav-portfolio');
   const tabAchievements = document.getElementById('tab-nav-achievements');
+  const tabHero = document.getElementById('tab-nav-hero');
   const tabSettings = document.getElementById('tab-nav-settings');
 
   const viewCollections = document.getElementById('view-collections');
   const viewProducts = document.getElementById('view-products');
   const viewPortfolio = document.getElementById('view-portfolio');
   const viewAchievements = document.getElementById('view-achievements');
+  const viewHero = document.getElementById('view-hero');
   const viewSettings = document.getElementById('view-settings');
 
   const btnAddCol = document.getElementById('btn-add-collection');
   const btnAddProd = document.getElementById('btn-add-product');
   const btnAddPort = document.getElementById('btn-add-portfolio');
   const btnAddAch = document.getElementById('btn-add-achievement');
+  const btnAddHero = document.getElementById('btn-add-hero-slide');
 
   function switchTab(target) {
     CURRENT_ACTIVE_TAB = target;
-    const allTabs = [tabCollections, tabProducts, tabPortfolio, tabAchievements, tabSettings];
-    const allViews = [viewCollections, viewProducts, viewPortfolio, viewAchievements, viewSettings];
-    const allBtns = [btnAddCol, btnAddProd, btnAddPort, btnAddAch];
+    const allTabs = [tabCollections, tabProducts, tabPortfolio, tabAchievements, tabHero, tabSettings];
+    const allViews = [viewCollections, viewProducts, viewPortfolio, viewAchievements, viewHero, viewSettings];
+    const allBtns = [btnAddCol, btnAddProd, btnAddPort, btnAddAch, btnAddHero];
 
     allTabs.forEach(t => t && t.classList.remove('active'));
     allViews.forEach(v => v && (v.style.display = 'none'));
@@ -1974,6 +2301,12 @@ function initTabNavigation() {
       if (btnAddAch) btnAddAch.style.display = 'inline-flex';
       renderAdminAchievements();
       updateAchievementStats();
+    } else if (target === 'hero') {
+      if (tabHero) tabHero.classList.add('active');
+      if (viewHero) viewHero.style.display = 'block';
+      if (btnAddHero) btnAddHero.style.display = 'inline-flex';
+      renderAdminHero();
+      updateHeroStats();
     } else if (target === 'settings') {
       if (tabSettings) tabSettings.classList.add('active');
       if (viewSettings) viewSettings.style.display = 'block';
@@ -1994,16 +2327,17 @@ function initTabNavigation() {
   if (tabProducts) tabProducts.addEventListener('click', () => { switchTab('products'); window.location.hash = 'products'; });
   if (tabPortfolio) tabPortfolio.addEventListener('click', () => { switchTab('portfolio'); window.location.hash = 'portfolio'; });
   if (tabAchievements) tabAchievements.addEventListener('click', () => { switchTab('achievements'); window.location.hash = 'achievements'; });
+  if (tabHero) tabHero.addEventListener('click', () => { switchTab('hero'); window.location.hash = 'hero'; });
   if (tabSettings) tabSettings.addEventListener('click', () => { switchTab('settings'); window.location.hash = 'settings'; });
 
   const initialHash = window.location.hash.replace('#', '');
-  if (['collections', 'products', 'portfolio', 'achievements', 'settings'].includes(initialHash)) {
+  if (['collections', 'products', 'portfolio', 'achievements', 'hero', 'settings'].includes(initialHash)) {
     switchTab(initialHash);
   }
 
   window.addEventListener('hashchange', () => {
     const h = window.location.hash.replace('#', '');
-    if (['collections', 'products', 'portfolio', 'achievements', 'settings'].includes(h)) {
+    if (['collections', 'products', 'portfolio', 'achievements', 'hero', 'settings'].includes(h)) {
       switchTab(h);
     }
   });
@@ -2482,12 +2816,45 @@ function setupAchievementEventListeners() {
   }
 
   if (videoFileInput) {
-    videoFileInput.addEventListener('change', (e) => {
+    videoFileInput.addEventListener('change', async (e) => {
       const file = e.target.files[0];
-      if (file) {
-        const url = URL.createObjectURL(file);
-        document.getElementById('achieve-media-final').value = url;
+      if (!file) return;
+
+      const progressBox = document.getElementById('achieve-vid-upload-progress');
+      const fill = progressBox ? progressBox.querySelector('.upload-fill') : null;
+      const text = progressBox ? progressBox.querySelector('.upload-text') : null;
+      if (progressBox) progressBox.style.display = 'block';
+
+      try {
+        if (typeof R2Storage === 'undefined' || typeof R2Storage.uploadVideoWithPoster !== 'function') {
+          throw new Error('Video storage module not loaded.');
+        }
+
+        const result = await R2Storage.uploadVideoWithPoster(file, 'achievements', (pct, msg) => {
+          if (fill) fill.style.width = `${pct}%`;
+          if (text) text.textContent = `${msg} (${pct}%)`;
+        });
+
+        document.getElementById('achieve-media-final').value = result.videoUrl;
+        const thumbInput = document.getElementById('achieve-video-thumb-input');
+        if (thumbInput && !thumbInput.value.trim() && result.posterUrl) {
+          thumbInput.value = result.posterUrl;
+        }
         updateAchieveLivePreview();
+
+        const savingsText = result.compressed
+          ? `Saved ${result.savingsPercent}% (${R2Storage.formatBytes(result.originalSize)} → ${R2Storage.formatBytes(result.compressedSize)})`
+          : `Size: ${R2Storage.formatBytes(result.compressedSize)}`;
+        showToast(`Achievement video uploaded! ${savingsText}`, 'success');
+
+        setTimeout(() => {
+          if (progressBox) progressBox.style.display = 'none';
+        }, 2000);
+      } catch (err) {
+        console.error('[Achievement Video Upload Error]', err);
+        showToast(`Video upload failed: ${err.message}`, 'error');
+        if (progressBox) progressBox.style.display = 'none';
+        videoFileInput.value = '';
       }
     });
   }
@@ -2862,10 +3229,10 @@ function initCollectionsAdmin() {
     });
   }
 
-  // Collection modal image source tabs
-  document.querySelectorAll('#collection-modal .image-source-tabs .tab-btn').forEach(btn => {
+  // Collection modal image source tabs (strictly scoped to #col-img-tabs)
+  document.querySelectorAll('#col-img-tabs .tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('#collection-modal .image-source-tabs .tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('#col-img-tabs .tab-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       const tab = btn.dataset.tab;
       document.getElementById('panel-col-img-upload').style.display = tab === 'col-img-upload' ? 'block' : 'none';
@@ -2882,6 +3249,230 @@ function initCollectionsAdmin() {
       }
     });
   }
+
+  const removeColImgBtn = document.getElementById('btn-remove-col-image');
+  if (removeColImgBtn) {
+    removeColImgBtn.addEventListener('click', () => {
+      const finalInput = document.getElementById('col-image-final');
+      const fileInput = document.getElementById('col-image-file');
+      const urlInput = document.getElementById('col-image-url');
+      const assetSelect = document.getElementById('col-asset-select');
+      const container = document.getElementById('col-image-preview-container');
+      const thumb = document.getElementById('col-img-preview-thumb');
+      if (finalInput) finalInput.value = '';
+      if (fileInput) fileInput.value = '';
+      if (urlInput) urlInput.value = '';
+      if (assetSelect) assetSelect.value = '';
+      if (thumb) thumb.src = '';
+      if (container) container.style.display = 'none';
+    });
+  }
+
+  setupCollectionVideoTabs();
+}
+
+function setCollectionSubmitBusy(isBusy, label = '') {
+  const submitBtn = document.querySelector('#collection-form button[type="submit"]');
+  if (!submitBtn) return;
+  if (!submitBtn.dataset.defaultLabel) {
+    submitBtn.dataset.defaultLabel = submitBtn.textContent.trim() || 'Save Collection';
+  }
+  submitBtn.disabled = isBusy;
+  submitBtn.textContent = isBusy ? (label || 'Processing Media...') : submitBtn.dataset.defaultLabel;
+}
+
+function setupCollectionVideoTabs() {
+  const tabs = document.querySelectorAll('#col-vid-tabs .tab-btn');
+  const panels = {
+    'col-vid-upload': document.getElementById('panel-col-vid-upload'),
+    'col-vid-asset': document.getElementById('panel-col-vid-asset'),
+    'col-vid-url': document.getElementById('panel-col-vid-url')
+  };
+
+  tabs.forEach(btn => {
+    btn.addEventListener('click', () => {
+      tabs.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const target = btn.dataset.tab;
+      Object.keys(panels).forEach(key => {
+        if (panels[key]) panels[key].style.display = key === target ? 'block' : 'none';
+      });
+    });
+  });
+
+  // 1. Upload Video File (Auto-Compress + Poster)
+  const vidFileInput = document.getElementById('col-video-file');
+  const progressBox = document.getElementById('col-vid-upload-progress');
+  if (vidFileInput) {
+    vidFileInput.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const fill = progressBox ? progressBox.querySelector('.upload-fill') : null;
+      const text = progressBox ? progressBox.querySelector('.upload-text') : null;
+      if (progressBox) progressBox.style.display = 'block';
+      if (fill) fill.style.width = '2%';
+      if (text) text.textContent = `Analyzing ${file.name}...`;
+
+      ACTIVE_COL_UPLOADS++;
+      setCollectionSubmitBusy(true, 'Compressing & Uploading Video...');
+
+      try {
+        if (typeof R2Storage === 'undefined' || typeof R2Storage.uploadVideoWithPoster !== 'function') {
+          throw new Error('Video storage module not loaded.');
+        }
+
+        const result = await R2Storage.uploadVideoWithPoster(file, 'collections', (percent, statusText) => {
+          if (fill) fill.style.width = `${percent}%`;
+          if (text) text.textContent = `${statusText} (${percent}%)`;
+        });
+
+        LAST_COL_VIDEO_STATS = {
+          originalSize: result.originalSize,
+          compressedSize: result.compressedSize,
+          savingsPercent: result.savingsPercent,
+          duration: result.duration ? Math.round(result.duration) : 0,
+          compressed: result.compressed
+        };
+
+        const posterInput = document.getElementById('col-video-poster-final');
+        if (posterInput && result.posterUrl) posterInput.value = result.posterUrl;
+
+        const imgFinal = document.getElementById('col-image-final');
+        if (imgFinal && !imgFinal.value.trim() && result.posterUrl) {
+          setColImagePreview(result.posterUrl, 'Auto-captured Video Cover (WebP)');
+        }
+
+        const savingsText = result.compressed
+          ? `Compressed ${R2Storage.formatBytes(result.originalSize)} → ${R2Storage.formatBytes(result.compressedSize)} (${result.savingsPercent}% smaller)`
+          : `Optimized size: ${R2Storage.formatBytes(result.compressedSize)}`;
+
+        setColVideoPreview(result.videoUrl, `Uploaded: ${file.name}`, savingsText);
+        showToast(`Collection video ready! ${savingsText}`, 'success');
+
+        setTimeout(() => {
+          if (progressBox) progressBox.style.display = 'none';
+        }, 2000);
+      } catch (err) {
+        console.error('[Collection Video Upload Error]', err);
+        showToast(`Video upload failed: ${err.message}`, 'error');
+        if (progressBox) progressBox.style.display = 'none';
+        vidFileInput.value = '';
+      } finally {
+        ACTIVE_COL_UPLOADS = Math.max(0, ACTIVE_COL_UPLOADS - 1);
+        if (ACTIVE_COL_UPLOADS === 0) setCollectionSubmitBusy(false);
+      }
+    });
+  }
+
+  // 2. Studio Video Assets
+  const vidAssetSelect = document.getElementById('col-video-asset-select');
+  if (vidAssetSelect) {
+    vidAssetSelect.addEventListener('change', (e) => {
+      const val = e.target.value.trim();
+      LAST_COL_VIDEO_STATS = null;
+      if (val) {
+        setColVideoPreview(val, e.target.options[e.target.selectedIndex].text, 'Bundled Studio Asset (0 extra storage)');
+      } else {
+        clearColVideoFields(true);
+      }
+    });
+  }
+
+  // 3. Direct MP4 / YouTube URL
+  const vidUrlInput = document.getElementById('col-video-url');
+  if (vidUrlInput) {
+    vidUrlInput.addEventListener('input', (e) => {
+      const val = e.target.value.trim();
+      LAST_COL_VIDEO_STATS = null;
+      if (!val) {
+        clearColVideoFields(false);
+        return;
+      }
+      const ytId = (typeof R2Storage !== 'undefined' && R2Storage.extractYouTubeId) ? R2Storage.extractYouTubeId(val) : null;
+      if (ytId) {
+        const ytThumb = `https://img.youtube.com/vi/${ytId}/hqdefault.jpg`;
+        const posterInput = document.getElementById('col-video-poster-final');
+        if (posterInput) posterInput.value = ytThumb;
+        const imgFinal = document.getElementById('col-image-final');
+        if (imgFinal && !imgFinal.value.trim()) {
+          setColImagePreview(ytThumb, 'Auto-fetched YouTube Cover');
+        }
+        setColVideoPreview(val, 'YouTube Video Linked', 'Zero studio storage used');
+      } else if (/^(https?:\/\/|assets\/)/i.test(val)) {
+        setColVideoPreview(val, 'Direct Video URL', '');
+      }
+    });
+  }
+
+  const removeColVidBtn = document.getElementById('btn-remove-col-video');
+  if (removeColVidBtn) {
+    removeColVidBtn.addEventListener('click', () => clearColVideoFields(true));
+  }
+}
+
+function setColVideoPreview(url, label = 'Video Ready', savingsText = '') {
+  const container = document.getElementById('col-video-preview-container');
+  const stage = document.getElementById('col-vid-preview-stage');
+  const labelEl = document.getElementById('col-vid-preview-label');
+  const savingsEl = document.getElementById('col-vid-savings-badge');
+  const finalInput = document.getElementById('col-video-final');
+  const displayWrap = document.getElementById('col-media-display-wrap');
+
+  if (finalInput) finalInput.value = url || '';
+
+  if (!url) {
+    if (stage) {
+      const oldVid = stage.querySelector('video');
+      if (oldVid) { oldVid.pause(); oldVid.removeAttribute('src'); }
+      stage.innerHTML = '<video id="col-vid-preview-thumb" src="" controls muted playsinline preload="metadata"></video>';
+    }
+    if (container) container.style.display = 'none';
+    if (savingsEl) { savingsEl.textContent = ''; savingsEl.style.display = 'none'; }
+    if (displayWrap) displayWrap.style.display = 'none';
+    return;
+  }
+
+  if (stage) {
+    const ytId = (typeof R2Storage !== 'undefined' && R2Storage.extractYouTubeId) ? R2Storage.extractYouTubeId(url) : null;
+    if (ytId) {
+      stage.innerHTML = `<iframe src="https://www.youtube.com/embed/${escapeHtml(ytId)}" allowfullscreen></iframe>`;
+    } else {
+      stage.innerHTML = `<video id="col-vid-preview-thumb" src="${escapeHtml(url)}" controls muted playsinline preload="metadata"></video>`;
+    }
+  }
+
+  if (labelEl) labelEl.textContent = label;
+  if (savingsEl) {
+    if (savingsText) {
+      savingsEl.textContent = savingsText;
+      savingsEl.style.display = 'inline-flex';
+    } else {
+      savingsEl.textContent = '';
+      savingsEl.style.display = 'none';
+    }
+  }
+  if (container) container.style.display = 'flex';
+  if (displayWrap) displayWrap.style.display = 'block';
+}
+
+function clearColVideoFields(resetInputs = true) {
+  LAST_COL_VIDEO_STATS = null;
+  const posterInput = document.getElementById('col-video-poster-final');
+  const progressBox = document.getElementById('col-vid-upload-progress');
+  const displaySelect = document.getElementById('col-media-display');
+  if (posterInput) posterInput.value = '';
+  if (progressBox) progressBox.style.display = 'none';
+  if (resetInputs) {
+    const vidFileInput = document.getElementById('col-video-file');
+    const vidUrlInput = document.getElementById('col-video-url');
+    const vidAssetSelect = document.getElementById('col-video-asset-select');
+    if (vidFileInput) vidFileInput.value = '';
+    if (vidUrlInput) vidUrlInput.value = '';
+    if (vidAssetSelect) vidAssetSelect.value = '';
+    if (displaySelect) displaySelect.value = 'auto';
+  }
+  setColVideoPreview('');
 }
 
 function setColImagePreview(url, label = 'Image Selected') {
@@ -3019,12 +3610,21 @@ function renderAdminCollections() {
 
   container.innerHTML = filtered.map(col => {
     const linkedProductsCount = PRODUCTS.filter(p => p.collectionId === col.id || p.category === col.title).length;
+    const hasVideo = !!(col.videoUrl && col.videoUrl.trim());
+    const colImg = col.image || col.videoPoster || 'assets/images/money_garland.jpg';
+    const videoModeLabel = col.mediaDisplay === 'video-first' ? 'Video First' : (col.mediaDisplay === 'photo-first' ? 'Photo First' : 'Video');
     return `
       <article class="collection-card-admin" data-id="${escapeHtml(col.id)}">
         <div class="col-card-media-admin">
-          <img src="${escapeHtml(col.image || 'assets/images/money_garland.jpg')}" alt="${escapeHtml(col.title)}" loading="lazy">
+          <img src="${escapeHtml(colImg)}" alt="${escapeHtml(col.title)}" loading="lazy">
           <span class="col-card-order-badge">#${col.displayOrder || 1} Order</span>
           <span class="col-card-count-badge">${linkedProductsCount} Creations</span>
+          ${hasVideo ? `
+            <span class="card-video-badge" title="Video attached (${escapeHtml(videoModeLabel)})">
+              <svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+              <span>${escapeHtml(videoModeLabel)}</span>
+            </span>
+          ` : ''}
         </div>
         <div class="col-card-body-admin">
           <span class="col-card-subtitle-admin">${escapeHtml(col.subtitle || 'Signature Line')}</span>
@@ -3049,6 +3649,11 @@ function openCollectionModal(colId = null) {
   const titleEl = document.getElementById('modal-col-title');
   if (!modal) return;
 
+  const colUploadProgress = document.getElementById('col-upload-progress');
+  if (colUploadProgress) colUploadProgress.style.display = 'none';
+  clearColVideoFields(true);
+  setCollectionSubmitBusy(false);
+
   if (colId) {
     const col = COLLECTIONS.find(c => c.id === colId);
     if (!col) return;
@@ -3060,7 +3665,23 @@ function openCollectionModal(colId = null) {
     document.getElementById('col-desc-input').value = col.description || '';
     document.getElementById('col-count-input').value = col.itemCount || '';
     document.getElementById('col-order-input').value = col.displayOrder || 1;
-    setColImagePreview(col.image || '', col.title);
+    setColImagePreview(col.image || col.videoPoster || '', col.title);
+
+    const displaySelect = document.getElementById('col-media-display');
+    if (displaySelect) displaySelect.value = col.mediaDisplay || 'auto';
+    if (col.videoPoster) {
+      const posterInput = document.getElementById('col-video-poster-final');
+      if (posterInput) posterInput.value = col.videoPoster;
+    }
+    if (col.videoUrl) {
+      const vidUrlInput = document.getElementById('col-video-url');
+      if (vidUrlInput) vidUrlInput.value = col.videoUrl;
+      LAST_COL_VIDEO_STATS = col.videoStats || null;
+      const savingsNote = (col.videoStats && col.videoStats.savingsPercent > 0 && typeof R2Storage !== 'undefined')
+        ? `Compressed ${R2Storage.formatBytes(col.videoStats.originalSize)} → ${R2Storage.formatBytes(col.videoStats.compressedSize)} (${col.videoStats.savingsPercent}% smaller)`
+        : '';
+      setColVideoPreview(col.videoUrl, `Video: ${col.title}`, savingsNote);
+    }
   } else {
     if (titleEl) titleEl.textContent = 'Add New Boutique Collection';
     document.getElementById('col-id-input').value = '';
@@ -3080,13 +3701,21 @@ function openCollectionModal(colId = null) {
 
 function handleCollectionFormSubmit(e) {
   e.preventDefault();
+  if (ACTIVE_COL_UPLOADS > 0) {
+    showToast('Please wait for your cover photo/video compression and upload to finish before saving.', 'info');
+    return;
+  }
+
   const id = document.getElementById('col-id-input').value.trim();
   const title = document.getElementById('col-title-input').value.trim();
   const subtitle = document.getElementById('col-subtitle-input').value.trim();
   const description = document.getElementById('col-desc-input').value.trim();
   const itemCount = document.getElementById('col-count-input').value.trim();
   const displayOrder = parseInt(document.getElementById('col-order-input').value, 10) || 1;
-  const image = document.getElementById('col-image-final').value.trim() || 'assets/images/money_garland.jpg';
+  const videoUrl = (document.getElementById('col-video-final')?.value || '').trim();
+  const videoPoster = (document.getElementById('col-video-poster-final')?.value || '').trim();
+  const mediaDisplay = videoUrl ? (document.getElementById('col-media-display')?.value || 'auto') : 'auto';
+  const image = document.getElementById('col-image-final').value.trim() || videoPoster || 'assets/images/money_garland.jpg';
 
   if (!id || !title) {
     showToast('Collection ID and Title are required.', 'error');
@@ -3101,8 +3730,15 @@ function handleCollectionFormSubmit(e) {
     itemCount,
     displayOrder,
     image,
+    videoUrl: videoUrl || '',
+    videoPoster: videoUrl ? (videoPoster || image) : '',
+    mediaDisplay,
     updatedAt: Date.now()
   };
+
+  if (videoUrl && LAST_COL_VIDEO_STATS) {
+    colObj.videoStats = LAST_COL_VIDEO_STATS;
+  }
 
   const existingIdx = COLLECTIONS.findIndex(c => c.id === id);
   if (existingIdx >= 0) {
@@ -3769,14 +4405,45 @@ function initMediaUploads() {
 
       const fill = progressBox ? progressBox.querySelector('.upload-fill') : null;
       const text = progressBox ? progressBox.querySelector('.upload-text') : null;
+      const isProductField = fileInputId === 'prod-image-file';
+      const isColField = fileInputId === 'col-image-file';
 
       if (progressBox) progressBox.style.display = 'block';
+      if (isProductField) {
+        ACTIVE_PRODUCT_UPLOADS++;
+        setProductSubmitBusy(true, 'Optimizing & Uploading Photo...');
+      }
+      if (isColField) {
+        ACTIVE_COL_UPLOADS++;
+        setCollectionSubmitBusy(true, 'Optimizing & Uploading Photo...');
+      }
 
       try {
-        const uploadedUrl = await R2Storage.uploadFile(file, folder, (percent, statusText) => {
-          if (fill) fill.style.width = `${percent}%`;
-          if (text) text.textContent = `${statusText} (${percent}%)`;
-        });
+        let uploadedUrl = '';
+        if (isVideo && typeof R2Storage.uploadVideoWithPoster === 'function') {
+          const result = await R2Storage.uploadVideoWithPoster(file, folder, (percent, statusText) => {
+            if (fill) fill.style.width = `${percent}%`;
+            if (text) text.textContent = `${statusText} (${percent}%)`;
+          });
+          uploadedUrl = result.videoUrl;
+          // Auto-fill portfolio cover if empty
+          if (fileInputId === 'port-video-file') {
+            const portImgFinal = document.getElementById('port-image-final');
+            if (portImgFinal && !portImgFinal.value.trim() && result.posterUrl) {
+              setPortImagePreview(result.posterUrl, 'Auto-captured Reel Cover (WebP)');
+            }
+          }
+          const savingsMsg = result.compressed
+            ? `Saved ${result.savingsPercent}% (${R2Storage.formatBytes(result.originalSize)} → ${R2Storage.formatBytes(result.compressedSize)})`
+            : `Size: ${R2Storage.formatBytes(result.compressedSize)}`;
+          showToast(`Video "${file.name}" compressed & uploaded! ${savingsMsg}`, 'success');
+        } else {
+          uploadedUrl = await R2Storage.uploadFile(file, folder, (percent, statusText) => {
+            if (fill) fill.style.width = `${percent}%`;
+            if (text) text.textContent = `${statusText} (${percent}%)`;
+          });
+          showToast(`Uploaded "${file.name}" to Cloudflare R2!`, 'success');
+        }
 
         if (finalInput) finalInput.value = uploadedUrl;
         if (previewThumb) {
@@ -3786,14 +4453,22 @@ function initMediaUploads() {
         if (previewLabel) previewLabel.textContent = isVideo ? `Uploaded Video: ${file.name}` : `Uploaded: ${file.name} (WebP)`;
         if (previewContainer) previewContainer.style.display = 'flex';
 
-        showToast(`Uploaded "${file.name}" to Cloudflare R2!`, 'success');
         setTimeout(() => {
           if (progressBox) progressBox.style.display = 'none';
-        }, 1500);
+        }, 1800);
       } catch (err) {
         console.error('[Upload Error]', err);
-        showToast(`Upload failed: ${err.message}. Using local file preview.`, 'error');
+        showToast(`Upload failed: ${err.message}`, 'error');
         if (progressBox) progressBox.style.display = 'none';
+      } finally {
+        if (isProductField) {
+          ACTIVE_PRODUCT_UPLOADS = Math.max(0, ACTIVE_PRODUCT_UPLOADS - 1);
+          if (ACTIVE_PRODUCT_UPLOADS === 0) setProductSubmitBusy(false);
+        }
+        if (isColField) {
+          ACTIVE_COL_UPLOADS = Math.max(0, ACTIVE_COL_UPLOADS - 1);
+          if (ACTIVE_COL_UPLOADS === 0) setCollectionSubmitBusy(false);
+        }
       }
     });
   }
@@ -3940,6 +4615,598 @@ async function seedAuthenticCatalogToCloud() {
 }
 
 /* ===================================================================
+   Homepage Hero Swipe Showcase Manager (Admin CRUD + Reorder + Sync)
+   =================================================================== */
+function normalizeHeroConfig(raw) {
+  const base = raw && typeof raw === 'object' ? raw : {};
+  let slides = Array.isArray(base.slides) && base.slides.length > 0
+    ? base.slides.map((s, idx) => ({
+        id: s.id || `hero-slide-${idx + 1}`,
+        mediaType: s.mediaType === 'video' ? 'video' : 'image',
+        image: (s.image || '').trim() || (s.videoPoster || '').trim() || 'assets/images/hero.jpg',
+        videoUrl: (s.videoUrl || '').trim(),
+        videoPoster: (s.videoPoster || '').trim(),
+        alt: (s.alt || '').trim() || `Hero Slide ${idx + 1}`,
+        order: typeof s.order === 'number' ? s.order : (idx + 1),
+        ...(s.videoStats ? { videoStats: s.videoStats } : {})
+      }))
+    : JSON.parse(JSON.stringify(DEFAULT_FALLBACK_HERO.slides));
+
+  slides.sort((a, b) => (a.order || 0) - (b.order || 0));
+  slides = slides.map((s, idx) => ({ ...s, order: idx + 1 }));
+
+  const sec = Number(base.autoplaySeconds);
+  return {
+    autoplaySeconds: isFinite(sec) && sec >= 0 ? Math.min(30, Math.round(sec)) : 7,
+    scriptText: typeof base.scriptText === 'string' && base.scriptText.trim()
+      ? base.scriptText
+      : DEFAULT_FALLBACK_HERO.scriptText,
+    slides,
+    updatedAt: base.updatedAt || Date.now()
+  };
+}
+
+function setHeroSubmitBusy(isBusy, label = '') {
+  const submitBtn = document.querySelector('#hero-slide-form button[type="submit"]');
+  if (!submitBtn) return;
+  if (!submitBtn.dataset.defaultLabel) {
+    submitBtn.dataset.defaultLabel = submitBtn.textContent.trim() || 'Save Hero Slide';
+  }
+  submitBtn.disabled = isBusy;
+  submitBtn.textContent = isBusy ? (label || 'Processing Media...') : submitBtn.dataset.defaultLabel;
+}
+
+function setHeroModalMediaType(type) {
+  const mediaType = type === 'video' ? 'video' : 'image';
+  const input = document.getElementById('hero-slide-media-type');
+  const btnPhoto = document.getElementById('btn-hero-type-photo');
+  const btnVideo = document.getElementById('btn-hero-type-video');
+  const panelPhoto = document.getElementById('hero-panel-photo');
+  const panelVideo = document.getElementById('hero-panel-video');
+
+  if (input) input.value = mediaType;
+  if (btnPhoto) btnPhoto.classList.toggle('active', mediaType === 'image');
+  if (btnVideo) btnVideo.classList.toggle('active', mediaType === 'video');
+  if (panelPhoto) panelPhoto.style.display = mediaType === 'image' ? 'block' : 'none';
+  if (panelVideo) panelVideo.style.display = mediaType === 'video' ? 'block' : 'none';
+}
+
+function setHeroSlidePreview(type, url, label = 'Media Ready', poster = '', savingsText = '') {
+  const container = document.getElementById('hero-slide-preview-container');
+  const stage = document.getElementById('hero-slide-preview-stage');
+  const labelEl = document.getElementById('hero-slide-preview-label');
+  const savingsEl = document.getElementById('hero-slide-savings-badge');
+
+  if (!url) {
+    if (stage) {
+      const oldVid = stage.querySelector('video');
+      if (oldVid) { oldVid.pause(); oldVid.removeAttribute('src'); }
+      stage.innerHTML = '';
+    }
+    if (container) container.style.display = 'none';
+    if (savingsEl) { savingsEl.textContent = ''; savingsEl.style.display = 'none'; }
+    return;
+  }
+
+  if (stage) {
+    if (type === 'video') {
+      stage.innerHTML = `<video src="${escapeHtml(url)}" poster="${escapeHtml(poster || '')}" controls muted playsinline loop preload="metadata"></video>`;
+    } else {
+      stage.innerHTML = `<img src="${escapeHtml(url)}" alt="${escapeHtml(label)}" onerror="this.src='assets/images/hero.jpg'">`;
+    }
+  }
+  if (labelEl) labelEl.textContent = label;
+  if (savingsEl) {
+    if (savingsText) {
+      savingsEl.textContent = savingsText;
+      savingsEl.style.display = 'inline-flex';
+    } else {
+      savingsEl.textContent = '';
+      savingsEl.style.display = 'none';
+    }
+  }
+  if (container) container.style.display = 'block';
+}
+
+function initHeroAdmin() {
+  const addBtnTop = document.getElementById('btn-add-hero-slide');
+  const addBtnInline = document.getElementById('btn-add-hero-slide-inline');
+  if (addBtnTop) addBtnTop.addEventListener('click', () => openHeroSlideModal(null));
+  if (addBtnInline) addBtnInline.addEventListener('click', () => openHeroSlideModal(null));
+
+  const saveSettingsBtn = document.getElementById('btn-save-hero-settings');
+  if (saveSettingsBtn) {
+    saveSettingsBtn.addEventListener('click', () => {
+      const scriptText = (document.getElementById('hero-script-input')?.value || '').trim() || DEFAULT_FALLBACK_HERO.scriptText;
+      const rawSec = parseInt(document.getElementById('hero-autoplay-input')?.value, 10);
+      const autoplaySeconds = isNaN(rawSec) ? 7 : Math.max(0, Math.min(30, rawSec));
+      HERO_CONFIG = normalizeHeroConfig({
+        ...HERO_CONFIG,
+        scriptText,
+        autoplaySeconds,
+        updatedAt: Date.now()
+      });
+      persistHeroConfig(true);
+      showToast('Hero overlay text and swipe timing updated!', 'success');
+    });
+  }
+
+  const resetBtn = document.getElementById('btn-reset-hero-defaults');
+  if (resetBtn) {
+    resetBtn.addEventListener('click', () => {
+      HERO_CONFIG = JSON.parse(JSON.stringify(DEFAULT_FALLBACK_HERO));
+      HERO_CONFIG.updatedAt = Date.now();
+      persistHeroConfig(true);
+      renderAdminHero();
+      showToast('Hero carousel reset to default 3 slides.', 'info');
+    });
+  }
+
+  const form = document.getElementById('hero-slide-form');
+  if (form) form.addEventListener('submit', handleHeroSlideFormSubmit);
+
+  const confirmDelBtn = document.getElementById('btn-confirm-delete-hero');
+  if (confirmDelBtn) confirmDelBtn.addEventListener('click', confirmDeleteHeroSlide);
+
+  // Photo vs Video type toggle
+  const btnPhoto = document.getElementById('btn-hero-type-photo');
+  const btnVideo = document.getElementById('btn-hero-type-video');
+  if (btnPhoto) btnPhoto.addEventListener('click', () => {
+    setHeroModalMediaType('image');
+    const img = document.getElementById('hero-slide-image-final')?.value || '';
+    if (img) setHeroSlidePreview('image', img, 'Hero Photo Selected');
+  });
+  if (btnVideo) btnVideo.addEventListener('click', () => {
+    setHeroModalMediaType('video');
+    const vid = document.getElementById('hero-slide-video-final')?.value || '';
+    const poster = document.getElementById('hero-slide-poster-final')?.value || '';
+    if (vid) setHeroSlidePreview('video', vid, 'Hero Video Selected', poster);
+  });
+
+  // Strictly scoped photo source tabs
+  document.querySelectorAll('#hero-img-tabs .tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#hero-img-tabs .tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const tab = btn.dataset.tab;
+      document.getElementById('panel-hero-img-upload').style.display = tab === 'hero-img-upload' ? 'block' : 'none';
+      document.getElementById('panel-hero-img-asset').style.display = tab === 'hero-img-asset' ? 'block' : 'none';
+      document.getElementById('panel-hero-img-url').style.display = tab === 'hero-img-url' ? 'block' : 'none';
+    });
+  });
+
+  // Strictly scoped video source tabs
+  document.querySelectorAll('#hero-vid-tabs .tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#hero-vid-tabs .tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const tab = btn.dataset.tab;
+      document.getElementById('panel-hero-vid-upload').style.display = tab === 'hero-vid-upload' ? 'block' : 'none';
+      document.getElementById('panel-hero-vid-asset').style.display = tab === 'hero-vid-asset' ? 'block' : 'none';
+      document.getElementById('panel-hero-vid-url').style.display = tab === 'hero-vid-url' ? 'block' : 'none';
+    });
+  });
+
+  // Studio asset dropdown for Hero photo
+  const heroAssetSelect = document.getElementById('hero-asset-select');
+  if (heroAssetSelect) {
+    heroAssetSelect.innerHTML = [
+      '<option value="">-- Choose from Studio Photography --</option>',
+      ...BUNDLED_ASSETS.map(a => `<option value="${a.path}">${a.name} (${a.path})</option>`)
+    ].join('');
+    heroAssetSelect.addEventListener('change', (e) => {
+      if (e.target.value) {
+        document.getElementById('hero-slide-image-final').value = e.target.value;
+        setHeroSlidePreview('image', e.target.value, e.target.options[e.target.selectedIndex].text);
+      }
+    });
+  }
+
+  // Hero Photo Web URL
+  const heroImgUrl = document.getElementById('hero-image-url');
+  if (heroImgUrl) {
+    heroImgUrl.addEventListener('input', (e) => {
+      const val = e.target.value.trim();
+      if (val && /^(https?:\/\/|assets\/)/i.test(val)) {
+        document.getElementById('hero-slide-image-final').value = val;
+        setHeroSlidePreview('image', val, 'Hero Image URL');
+      }
+    });
+  }
+
+  // Hero Photo Upload (Auto WebP via R2Storage)
+  const heroImgFile = document.getElementById('hero-image-file');
+  if (heroImgFile) {
+    heroImgFile.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const box = document.getElementById('hero-img-upload-progress');
+      const fill = box ? box.querySelector('.upload-fill') : null;
+      const text = box ? box.querySelector('.upload-text') : null;
+      if (box) box.style.display = 'block';
+      ACTIVE_HERO_UPLOADS++;
+      setHeroSubmitBusy(true, 'Optimizing & Uploading Photo...');
+
+      try {
+        const uploadedUrl = await R2Storage.uploadFile(file, 'hero', (pct, msg) => {
+          if (fill) fill.style.width = `${pct}%`;
+          if (text) text.textContent = `${msg} (${pct}%)`;
+        });
+        document.getElementById('hero-slide-image-final').value = uploadedUrl;
+        setHeroSlidePreview('image', uploadedUrl, `Uploaded: ${file.name} (WebP)`);
+        showToast(`Hero photo "${file.name}" optimized & uploaded!`, 'success');
+        setTimeout(() => { if (box) box.style.display = 'none'; }, 1600);
+      } catch (err) {
+        showToast(`Hero photo upload failed: ${err.message}`, 'error');
+        if (box) box.style.display = 'none';
+      } finally {
+        ACTIVE_HERO_UPLOADS = Math.max(0, ACTIVE_HERO_UPLOADS - 1);
+        if (ACTIVE_HERO_UPLOADS === 0) setHeroSubmitBusy(false);
+      }
+    });
+  }
+
+  // Hero Video Upload (Auto-Compressed + WebP poster via R2Storage)
+  const heroVidFile = document.getElementById('hero-video-file');
+  if (heroVidFile) {
+    heroVidFile.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const box = document.getElementById('hero-vid-upload-progress');
+      const fill = box ? box.querySelector('.upload-fill') : null;
+      const text = box ? box.querySelector('.upload-text') : null;
+      if (box) box.style.display = 'block';
+      ACTIVE_HERO_UPLOADS++;
+      setHeroSubmitBusy(true, 'Compressing & Uploading Video...');
+
+      try {
+        const result = await R2Storage.uploadVideoWithPoster(file, 'hero', (pct, msg) => {
+          if (fill) fill.style.width = `${pct}%`;
+          if (text) text.textContent = `${msg} (${pct}%)`;
+        });
+        LAST_HERO_VIDEO_STATS = {
+          originalSize: result.originalSize,
+          compressedSize: result.compressedSize,
+          savingsPercent: result.savingsPercent,
+          duration: result.duration ? Math.round(result.duration) : 0,
+          compressed: result.compressed
+        };
+        document.getElementById('hero-slide-video-final').value = result.videoUrl;
+        if (result.posterUrl) {
+          document.getElementById('hero-slide-poster-final').value = result.posterUrl;
+          document.getElementById('hero-slide-image-final').value = result.posterUrl;
+        }
+        const savingsText = result.compressed
+          ? `Compressed ${R2Storage.formatBytes(result.originalSize)} → ${R2Storage.formatBytes(result.compressedSize)} (${result.savingsPercent}% smaller)`
+          : `Optimized size: ${R2Storage.formatBytes(result.compressedSize)}`;
+        setHeroSlidePreview('video', result.videoUrl, `Uploaded: ${file.name}`, result.posterUrl, savingsText);
+        showToast(`Hero video ready! ${savingsText}`, 'success');
+        setTimeout(() => { if (box) box.style.display = 'none'; }, 1800);
+      } catch (err) {
+        showToast(`Hero video upload failed: ${err.message}`, 'error');
+        if (box) box.style.display = 'none';
+        heroVidFile.value = '';
+      } finally {
+        ACTIVE_HERO_UPLOADS = Math.max(0, ACTIVE_HERO_UPLOADS - 1);
+        if (ACTIVE_HERO_UPLOADS === 0) setHeroSubmitBusy(false);
+      }
+    });
+  }
+
+  // Hero Video Studio Asset
+  const heroVidAsset = document.getElementById('hero-video-asset-select');
+  if (heroVidAsset) {
+    heroVidAsset.addEventListener('change', (e) => {
+      const val = e.target.value.trim();
+      LAST_HERO_VIDEO_STATS = null;
+      if (val) {
+        document.getElementById('hero-slide-video-final').value = val;
+        setHeroSlidePreview('video', val, e.target.options[e.target.selectedIndex].text, '', 'Bundled Studio Asset (0 extra storage)');
+      }
+    });
+  }
+
+  // Hero Video Direct URL
+  const heroVidUrl = document.getElementById('hero-video-url');
+  if (heroVidUrl) {
+    heroVidUrl.addEventListener('input', (e) => {
+      const val = e.target.value.trim();
+      LAST_HERO_VIDEO_STATS = null;
+      if (val && /^(https?:\/\/|assets\/)/i.test(val)) {
+        document.getElementById('hero-slide-video-final').value = val;
+        setHeroSlidePreview('video', val, 'Direct Hero Video URL');
+      }
+    });
+  }
+}
+
+async function loadHeroConfig() {
+  startFirestoreHeroSync();
+  loadHeroFromLocalStorage(true);
+}
+
+function loadHeroFromLocalStorage(render = true) {
+  try {
+    const raw = localStorage.getItem('bloom_hero_slides');
+    if (raw) {
+      HERO_CONFIG = normalizeHeroConfig(JSON.parse(raw));
+      if (render) {
+        renderAdminHero();
+        updateHeroStats();
+      }
+    }
+  } catch (e) {
+    console.warn('[Hero Admin] Failed to parse local cache:', e);
+  }
+}
+
+function startFirestoreHeroSync() {
+  if (typeof firestoreDb === 'undefined' || !firestoreDb) return;
+  try {
+    firestoreDb.collection('settings').doc('hero').onSnapshot((doc) => {
+      if (doc.exists && doc.data()) {
+        HERO_CONFIG = normalizeHeroConfig(doc.data());
+        localStorage.setItem('bloom_hero_slides', JSON.stringify(HERO_CONFIG));
+        renderAdminHero();
+        updateHeroStats();
+        updateCloudCounters();
+      }
+    }, (err) => {
+      console.warn('[Firebase] Hero sync notice:', err.message);
+    });
+  } catch (e) {}
+}
+
+function persistHeroConfig(syncCloud = true) {
+  try {
+    localStorage.setItem('bloom_hero_slides', JSON.stringify(HERO_CONFIG));
+    if (broadcastHeroChannel) {
+      broadcastHeroChannel.postMessage({ type: 'HERO_UPDATED', hero: HERO_CONFIG });
+    }
+    window.dispatchEvent(new Event('storage'));
+  } catch (e) {
+    showToast('Could not save hero settings locally: ' + e.message, 'error');
+  }
+
+  updateHeroStats();
+  updateCloudCounters();
+
+  if (syncCloud && typeof firestoreDb !== 'undefined' && firestoreDb) {
+    firestoreDb.collection('settings').doc('hero').set(HERO_CONFIG)
+      .then(() => console.log('[Firebase] Hero slides synced live!'))
+      .catch(err => showToast('Saved locally, but Firestore sync failed: ' + err.message, 'error'));
+  }
+}
+
+function updateHeroStats() {
+  const slides = (HERO_CONFIG && Array.isArray(HERO_CONFIG.slides)) ? HERO_CONFIG.slides : [];
+  const totalEl = document.getElementById('stat-hero-total');
+  const vidEl = document.getElementById('stat-hero-videos');
+  const timeEl = document.getElementById('stat-hero-timing');
+  const badgeEl = document.getElementById('tab-badge-hero');
+  const countEl = document.getElementById('hero-slides-count');
+
+  if (totalEl) totalEl.textContent = slides.length;
+  if (vidEl) vidEl.textContent = slides.filter(s => s.mediaType === 'video' && s.videoUrl).length;
+  if (timeEl) timeEl.textContent = HERO_CONFIG.autoplaySeconds > 0 ? `${HERO_CONFIG.autoplaySeconds}s` : 'Manual';
+  if (badgeEl) badgeEl.textContent = slides.length;
+  if (countEl) countEl.textContent = `${slides.length} active slide${slides.length === 1 ? '' : 's'}`;
+}
+
+function renderAdminHero() {
+  const scriptInput = document.getElementById('hero-script-input');
+  const autoplayInput = document.getElementById('hero-autoplay-input');
+  const grid = document.getElementById('hero-slides-admin-grid');
+
+  if (scriptInput && document.activeElement !== scriptInput) {
+    scriptInput.value = HERO_CONFIG.scriptText || DEFAULT_FALLBACK_HERO.scriptText;
+  }
+  if (autoplayInput && document.activeElement !== autoplayInput) {
+    autoplayInput.value = typeof HERO_CONFIG.autoplaySeconds === 'number' ? HERO_CONFIG.autoplaySeconds : 7;
+  }
+
+  if (!grid) return;
+  const slides = HERO_CONFIG.slides || [];
+  const total = slides.length;
+  const totalStr = String(total).padStart(2, '0');
+
+  grid.innerHTML = slides.map((s, idx) => {
+    const numStr = String(idx + 1).padStart(2, '0');
+    const isVid = s.mediaType === 'video' && s.videoUrl;
+    const poster = s.videoPoster || s.image || 'assets/images/hero.jpg';
+    return `
+      <article class="hero-slide-admin-card" data-slide-id="${escapeHtml(s.id)}">
+        <div class="hero-slide-admin-media">
+          ${isVid
+            ? `<video src="${escapeHtml(s.videoUrl)}" poster="${escapeHtml(poster)}" muted loop playsinline preload="metadata"></video>`
+            : `<img src="${escapeHtml(s.image || 'assets/images/hero.jpg')}" alt="${escapeHtml(s.alt || '')}" loading="lazy" onerror="this.src='assets/images/hero.jpg'">`
+          }
+          <span class="hero-slide-index-badge">Slide ${numStr} / ${totalStr}</span>
+          <span class="hero-slide-type-badge">${isVid ? 'Video' : 'Photo'}</span>
+        </div>
+        <div class="hero-slide-admin-body">
+          <h3 class="hero-slide-admin-title">${escapeHtml(s.alt || `Slide ${idx + 1}`)}</h3>
+          <div class="hero-slide-admin-actions">
+            <div class="hero-reorder-group">
+              <button type="button" class="btn btn-sm btn-secondary js-hero-move-left" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''} title="Move earlier">&larr;</button>
+              <button type="button" class="btn btn-sm btn-secondary js-hero-move-right" data-idx="${idx}" ${idx === total - 1 ? 'disabled' : ''} title="Move later">&rarr;</button>
+            </div>
+            <div style="display: flex; gap: 0.4rem;">
+              <button type="button" class="btn btn-sm btn-outline-gold js-hero-edit" data-id="${escapeHtml(s.id)}">Edit</button>
+              <button type="button" class="btn btn-sm btn-danger-outline js-hero-del" data-id="${escapeHtml(s.id)}" ${total <= 1 ? 'disabled title="At least 1 slide is required"' : ''}>Delete</button>
+            </div>
+          </div>
+        </div>
+      </article>
+    `;
+  }).join('');
+
+  grid.querySelectorAll('.js-hero-move-left').forEach(btn => {
+    btn.addEventListener('click', () => moveHeroSlide(parseInt(btn.dataset.idx, 10), -1));
+  });
+  grid.querySelectorAll('.js-hero-move-right').forEach(btn => {
+    btn.addEventListener('click', () => moveHeroSlide(parseInt(btn.dataset.idx, 10), 1));
+  });
+  grid.querySelectorAll('.js-hero-edit').forEach(btn => {
+    btn.addEventListener('click', () => openHeroSlideModal(btn.dataset.id));
+  });
+  grid.querySelectorAll('.js-hero-del').forEach(btn => {
+    btn.addEventListener('click', () => promptDeleteHeroSlide(btn.dataset.id));
+  });
+
+  updateHeroStats();
+}
+
+function moveHeroSlide(idx, delta) {
+  const slides = [...HERO_CONFIG.slides];
+  const target = idx + delta;
+  if (target < 0 || target >= slides.length) return;
+  const [moved] = slides.splice(idx, 1);
+  slides.splice(target, 0, moved);
+  HERO_CONFIG = normalizeHeroConfig({
+    ...HERO_CONFIG,
+    slides: slides.map((s, i) => ({ ...s, order: i + 1 })),
+    updatedAt: Date.now()
+  });
+  persistHeroConfig(true);
+  renderAdminHero();
+  showToast('Slide order updated!', 'success');
+}
+
+function openHeroSlideModal(slideId = null) {
+  EDITING_HERO_SLIDE_ID = slideId;
+  LAST_HERO_VIDEO_STATS = null;
+  const modal = document.getElementById('hero-slide-modal');
+  const titleEl = document.getElementById('modal-hero-title');
+  const form = document.getElementById('hero-slide-form');
+  if (!modal || !form) return;
+
+  form.reset();
+  document.getElementById('hero-slide-image-final').value = '';
+  document.getElementById('hero-slide-video-final').value = '';
+  document.getElementById('hero-slide-poster-final').value = '';
+  document.getElementById('hero-img-upload-progress').style.display = 'none';
+  document.getElementById('hero-vid-upload-progress').style.display = 'none';
+  setHeroSlidePreview('', '');
+  setHeroSubmitBusy(false);
+
+  if (slideId) {
+    const s = HERO_CONFIG.slides.find(item => item.id === slideId);
+    if (!s) return;
+    if (titleEl) titleEl.textContent = `Edit Hero Slide: ${s.alt || ''}`;
+    document.getElementById('hero-slide-alt').value = s.alt || '';
+    document.getElementById('hero-slide-image-final').value = s.image || '';
+    document.getElementById('hero-slide-video-final').value = s.videoUrl || '';
+    document.getElementById('hero-slide-poster-final').value = s.videoPoster || '';
+    document.getElementById('hero-image-url').value = s.image || '';
+    document.getElementById('hero-video-url').value = s.videoUrl || '';
+
+    if (s.mediaType === 'video' && s.videoUrl) {
+      setHeroModalMediaType('video');
+      LAST_HERO_VIDEO_STATS = s.videoStats || null;
+      const note = (s.videoStats && s.videoStats.savingsPercent > 0 && typeof R2Storage !== 'undefined')
+        ? `Compressed ${R2Storage.formatBytes(s.videoStats.originalSize)} → ${R2Storage.formatBytes(s.videoStats.compressedSize)} (${s.videoStats.savingsPercent}% smaller)`
+        : '';
+      setHeroSlidePreview('video', s.videoUrl, s.alt || 'Hero Video', s.videoPoster || s.image, note);
+    } else {
+      setHeroModalMediaType('image');
+      setHeroSlidePreview('image', s.image || 'assets/images/hero.jpg', s.alt || 'Hero Photo');
+    }
+  } else {
+    if (titleEl) titleEl.textContent = 'Add Hero Swipe Slide';
+    setHeroModalMediaType('image');
+  }
+
+  modal.classList.add('active');
+}
+
+function handleHeroSlideFormSubmit(e) {
+  e.preventDefault();
+  if (ACTIVE_HERO_UPLOADS > 0) {
+    showToast('Please wait for your hero photo/video upload to finish before saving.', 'info');
+    return;
+  }
+
+  const alt = (document.getElementById('hero-slide-alt')?.value || '').trim();
+  const mediaType = document.getElementById('hero-slide-media-type')?.value === 'video' ? 'video' : 'image';
+  const imageFinal = (document.getElementById('hero-slide-image-final')?.value || '').trim();
+  const videoFinal = (document.getElementById('hero-slide-video-final')?.value || '').trim();
+  const posterFinal = (document.getElementById('hero-slide-poster-final')?.value || '').trim();
+
+  if (mediaType === 'video' && !videoFinal) {
+    showToast('Please upload a video or enter a video URL for this slide.', 'error');
+    return;
+  }
+  if (mediaType === 'image' && !imageFinal) {
+    showToast('Please upload a photo, pick a studio asset, or enter an image URL.', 'error');
+    return;
+  }
+
+  const slideObj = {
+    id: EDITING_HERO_SLIDE_ID || `hero-slide-${Date.now()}`,
+    mediaType,
+    image: imageFinal || posterFinal || 'assets/images/hero.jpg',
+    videoUrl: mediaType === 'video' ? videoFinal : '',
+    videoPoster: mediaType === 'video' ? (posterFinal || imageFinal || 'assets/images/hero.jpg') : '',
+    alt: alt || 'Bloom&blush Showcase Slide',
+    order: HERO_CONFIG.slides.length + 1
+  };
+  if (mediaType === 'video' && LAST_HERO_VIDEO_STATS) {
+    slideObj.videoStats = LAST_HERO_VIDEO_STATS;
+  }
+
+  const slides = [...HERO_CONFIG.slides];
+  if (EDITING_HERO_SLIDE_ID) {
+    const idx = slides.findIndex(s => s.id === EDITING_HERO_SLIDE_ID);
+    if (idx >= 0) {
+      slideObj.order = slides[idx].order || (idx + 1);
+      slides[idx] = slideObj;
+    }
+    showToast(`Updated hero slide "${slideObj.alt}"!`, 'success');
+  } else {
+    slides.push(slideObj);
+    showToast(`Added hero slide "${slideObj.alt}"!`, 'success');
+  }
+
+  HERO_CONFIG = normalizeHeroConfig({
+    ...HERO_CONFIG,
+    slides,
+    updatedAt: Date.now()
+  });
+  persistHeroConfig(true);
+  renderAdminHero();
+  closeAllModals();
+}
+
+function promptDeleteHeroSlide(slideId) {
+  if (HERO_CONFIG.slides.length <= 1) {
+    showToast('At least one hero slide must remain active on the homepage.', 'info');
+    return;
+  }
+  DELETING_HERO_SLIDE_ID = slideId;
+  const s = HERO_CONFIG.slides.find(item => item.id === slideId);
+  const nameEl = document.getElementById('delete-hero-slide-name');
+  const modal = document.getElementById('delete-hero-slide-modal');
+  if (nameEl) nameEl.textContent = s ? `"${s.alt}"` : 'this slide';
+  if (modal) modal.classList.add('active');
+}
+
+function confirmDeleteHeroSlide() {
+  if (!DELETING_HERO_SLIDE_ID || HERO_CONFIG.slides.length <= 1) return;
+  const slides = HERO_CONFIG.slides.filter(s => s.id !== DELETING_HERO_SLIDE_ID);
+  HERO_CONFIG = normalizeHeroConfig({
+    ...HERO_CONFIG,
+    slides,
+    updatedAt: Date.now()
+  });
+  persistHeroConfig(true);
+  renderAdminHero();
+  closeAllModals();
+  showToast('Hero slide removed.', 'info');
+  DELETING_HERO_SLIDE_ID = null;
+}
+
+/* ===================================================================
    Full Studio JSON Backup & Restore
    =================================================================== */
 function initBackupRestore() {
@@ -3957,7 +5224,8 @@ function initBackupRestore() {
         collections: COLLECTIONS,
         products: PRODUCTS,
         portfolio: PORTFOLIO,
-        achievements: ACHIEVEMENTS
+        achievements: ACHIEVEMENTS,
+        hero: HERO_CONFIG
       };
 
       const blob = new Blob([JSON.stringify(fullBackup, null, 2)], { type: 'application/json' });
@@ -3987,12 +5255,14 @@ function initBackupRestore() {
           if (data.products) { PRODUCTS = data.products; saveProducts(true); }
           if (data.portfolio) { PORTFOLIO = data.portfolio; savePortfolio(true); }
           if (data.achievements) { ACHIEVEMENTS = data.achievements; saveAchievements(true); }
+          if (data.hero) { HERO_CONFIG = normalizeHeroConfig(data.hero); persistHeroConfig(true); }
 
           updateCategoryDropdowns();
           renderAdminCollections();
           renderProducts();
           renderAdminPortfolio();
           renderAdminAchievements();
+          renderAdminHero();
           updateCloudCounters();
           showToast('Studio catalog restored successfully from JSON file!', 'success');
         } catch (err) {
@@ -4009,10 +5279,12 @@ function updateCloudCounters() {
   const prodCount = document.getElementById('db-count-products');
   const portCount = document.getElementById('db-count-portfolio');
   const achCount = document.getElementById('db-count-achievements');
+  const heroCount = document.getElementById('db-count-hero');
 
   if (colCount) colCount.textContent = `${COLLECTIONS.length} Active Collections`;
   if (prodCount) prodCount.textContent = `${PRODUCTS.length} Boutique Creations`;
   if (portCount) portCount.textContent = `${PORTFOLIO.length} Journal Stories`;
   if (achCount) achCount.textContent = `${ACHIEVEMENTS.length} Highlights & Reels`;
+  if (heroCount) heroCount.textContent = `${(HERO_CONFIG && HERO_CONFIG.slides ? HERO_CONFIG.slides.length : 0)} Hero Swipe Slides`;
 }
 
