@@ -25,7 +25,13 @@
       "missing": [{ "type": "host", "value": "blushnbloomm-admin.vercel.app" }]
     },
     {
-      "source": "/admin/:path*",
+      "source": "/admin/",
+      "destination": "/",
+      "permanent": false,
+      "missing": [{ "type": "host", "value": "blushnbloomm-admin.vercel.app" }]
+    },
+    {
+      "source": "/admin/:path+",
       "destination": "/",
       "permanent": false,
       "missing": [{ "type": "host", "value": "blushnbloomm-admin.vercel.app" }]
